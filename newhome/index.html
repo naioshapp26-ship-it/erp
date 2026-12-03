@@ -9,8 +9,8 @@
   <link rel="preload" href="/public/naiosh-logo.png" as="image">
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/newhome/styles.css?v=20261101-announcement-ltr" />
-  <link rel="stylesheet" href="/newhome/homepage-premium.css?v=20260609-hero-gradient" />
+  <link rel="stylesheet" href="/newhome/styles.css?v=20261203-hero-black" />
+  <link rel="stylesheet" href="/newhome/homepage-premium.css?v=20261203-header-var" />
   <link rel="stylesheet" href="/newhome/dark-mode.css?v=20260609">
   <link rel="stylesheet" href="/newhome/homepage-dark-fix.css?v=20260609-hero-gradient">
   <link rel="stylesheet" href="/newhome/mobile-header.css?v=20261029-mobile-fix" />
@@ -917,7 +917,7 @@
 
         const heroMedia = settings.heroMedia || {};
         const backgroundImage = toSafeMediaPath(heroMedia.backgroundImageUrl, '');
-        root.style.setProperty('--hero-bg-solid', toSafeHexColor(heroMedia.backgroundColor, '#0a0a0a'));
+        root.style.setProperty('--hero-bg-solid', toSafeHexColor(heroMedia.backgroundColor, '#000000'));
         root.style.setProperty('--hero-bg-image', backgroundImage ? `url('${toSafeCssUrl(backgroundImage, '/newhome/booking-workspace.svg')}')` : 'none');
         hero.classList.remove('hero-bg-image', 'hero-bg-solid', 'hero-has-image', 'hero-has-solid', 'hero-has-video');
         // Reset full-background layer
@@ -1392,17 +1392,32 @@
         root.style.setProperty('--brand-red-dark', buttonColor);
         root.style.setProperty('--homepage-button-color', buttonColor);
         root.style.setProperty('--homepage-header-bg', theme.headerBgColor || '#ffffff');
+        root.style.setProperty('--homepage-header-text-color', theme.headerTextColor || theme.textColor || '#171a20');
         root.style.setProperty('--homepage-text-color', theme.textColor || '#171a20');
         root.style.setProperty('--homepage-heading-color', typography.headingColor || theme.textColor || '#171a20');
         root.style.setProperty('--homepage-paragraph-color', typography.paragraphColor || '#5e636d');
         root.style.setProperty('--homepage-link-color', typography.linkColor || '#1f232b');
+
+        const heroColors = settings.heroColors || {};
+        const heroBg = toSafeHexColor(
+          heroColors.backgroundColor || settings.heroMedia?.backgroundColor,
+          '#000000'
+        );
+        const heroAccent = toSafeHexColor(heroColors.accentColor, '#111111');
+        const heroText = toSafeHexColor(heroColors.textColor, '#ffffff');
+        root.style.setProperty('--hero-bg-solid', heroBg);
+        root.style.setProperty('--hero-accent-color', heroAccent);
+        root.style.setProperty('--hero-accent-rgb', toRgbTriplet(heroAccent, '17, 17, 17'));
+        root.style.setProperty('--hero-text-color', heroText);
 
         root.style.setProperty('--hero-custom-size', settings.heroImageMode === 'center' ? 'contain' : 'cover');
         root.style.setProperty('--hero-custom-position', 'center');
         root.style.setProperty('--hero-overlay-strength', `${clamp(settings.heroMedia?.overlayStrength, 0.5, 0.7, 0.62)}`);
         heroSliderPaused = settings.heroMedia?.autoPlaySlider === false;
         const announcementBar = settings.announcementBar || {};
-        root.style.setProperty('--announcement-bg', announcementBar.backgroundColor || '#1a0208');
+        const announcementBgRaw = announcementBar.backgroundColor || '#000000';
+        const announcementBg = announcementBgRaw === '#1a0208' ? '#000000' : announcementBgRaw;
+        root.style.setProperty('--announcement-bg', announcementBg);
         root.style.setProperty('--announcement-text', announcementBar.textColor || '#ffffff');
         root.style.setProperty('--announcement-speed', `${clamp(announcementBar.speed, 10, 120, 28)}s`);
         const announcementTrack = document.getElementById('announcement-track');
@@ -1411,6 +1426,9 @@
             ? announcementBar.text.trim()
             : '🔥 خصومات على الخدمات 🔥 | 🚀 ابدأ الآن | 📢 عروض محدودة';
         }
+        // Keep heroMedia.backgroundColor in sync for setupHeroMedia
+        if (!settings.heroMedia) settings.heroMedia = {};
+        settings.heroMedia.backgroundColor = heroBg;
         setupHeroMedia(settings, heroMediaList);
         applyFloatingCard(settings);
 
