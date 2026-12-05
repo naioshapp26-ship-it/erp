@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>الإشعارات الدائنة والمدينة</title>
+  <script src="/finance/finance-context.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { margin: 0; font-family: Cairo, sans-serif; background: #f8fafc; color: #0f172a; }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { margin: 0 0 6px; }
+    .muted { color: #64748b; font-weight: 700; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+    a, button { font-family: inherit; font-weight: 800; }
+    .btn { border: 1px solid #e2e8f0; background: #fff; border-radius: 12px; padding: 8px 12px; text-decoration: none; color: #0f172a; cursor: pointer; }
+    .btn.primary { background: #991b1b; color: #fff; border-color: transparent; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; font-weight: 800; color: #64748b; }
+    input, select { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; font-family: inherit; font-weight: 700; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: right; padding: 8px; border-bottom: 1px solid #e2e8f0; }
+    .num { direction: ltr; unicode-bidi: isolate; }
+    .banner { display: none; padding: 10px 12px; border-radius: 12px; font-weight: 800; margin-bottom: 12px; }
+    .banner.show { display: block; }
+    .ok { background: #dcfce7; color: #166534; }
+    .bad { background: #fee2e2; color: #991b1b; }
+    @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1 id="title">الإشعارات</h1>
+    <p class="muted">يُحفظ الإشعار في Postgres. لا يُنشأ قيد محاسبي من هذه الشاشة.</p>
+    <div class="row">
+      <a class="btn" href="/finance/leadership-page-settings.html">إعدادات الصفحات</a>
+      <a class="btn" id="settingsLink" href="/finance/leadership-doc-settings.html?doc=credit-notes">إعداد هذا الإشعار</a>
+      <a class="btn" href="/finance">القيادة المالية</a>
+    </div>
+    <div id="banner" class="banner"></div>
+    <form id="form" class="card grid">
+      <label>النوع
+        <select name="note_type" id="noteType">
+          <option value="credit">دائن</option>
+          <option value="debit">مدين</option>
+        </select>
+      </label>
+      <label>الطرف<input name="party_name" required></label>
+      <label>المبلغ<input class="num" name="amount" type="number" min="0.01" step="0.01" required></label>
+      <label>فاتورة أصلية (رقم داخلي)<input class="num" name="original_invoice_id" type="number" min="1" step="1"></label>
+      <label>بيان<input name="notes"></label>
+      <div style="align-self:end"><button class="btn primary" type="submit">حفظ الإشعار</button></div>
+    </form>
+    <div class="card">
+      <table>
+        <thead><tr><th>الرقم</th><th>النوع</th><th>الطرف</th><th>المبلغ</th><th>الحالة</th></tr></thead>
+        <tbody id="body"></tbody>
+      </table>
+      <p class="muted" id="empty">لا إشعارات بعد.</p>
+    </div>
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const initial = params.get('type') === 'debit' ? 'debit' : 'credit';
+    document.getElementById('noteType').value = initial;
+    function syncTitle() {
+      const type = document.getElementById('noteType').value;
+      document.getElementById('title').textContent = type === 'debit' ? 'الإشعارات المدينة' : 'الإشعارات الدائنة';
+      document.getElementById('settingsLink').href = '/finance/leadership-doc-settings.html?doc=' + (type === 'debit' ? 'debit-notes' : 'credit-notes');
+    }
+    syncTitle();
+    document.getElementById('noteType').addEventListener('change', () => { syncTitle(); load(); });
+    function headers() {
+      return Object.assign({ 'Content-Type': 'application/json' }, window.getFinanceHeaders ? window.getFinanceHeaders() : {});
+    }
+    function show(kind, text) {
+      const el = document.getElementById('banner');
+      el.className = 'banner show ' + kind;
+      el.textContent = text;
+    }
+    async function load() {
+      const type = document.getElementById('noteType').value;
+      const res = await fetch('/finance/notes?note_type=' + type, { headers: headers() });
+      const data = await res.json();
+      const rows = data.notes || [];
+      const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      document.getElementById('body').innerHTML = rows.map((n) => `<tr>
+        <td class="num">${esc(n.note_number)}</td><td>${n.note_type === 'debit' ? 'مدين' : 'دائن'}</td>
+        <td>${esc(n.party_name)}</td><td class="num">${Number(n.amount).toLocaleString('en-US')}</td><td>${esc(n.status)}</td>
+      </tr>`).join('');
+      document.getElementById('empty').style.display = rows.length ? 'none' : 'block';
+    }
+    document.getElementById('form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const body = Object.fromEntries(new FormData(ev.target).entries());
+      body.amount = Number(body.amount);
+      if (body.original_invoice_id) body.original_invoice_id = Number(body.original_invoice_id);
+      else delete body.original_invoice_id;
+      const res = await fetch('/finance/notes', { method: 'POST', headers: headers(), body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return show('bad', data.error || 'تعذر الحفظ');
+      show('ok', 'تم حفظ ' + data.note.note_number);
+      ev.target.party_name && (ev.target.party_name.value = '');
+      await load();
+    });
+    function start() { syncTitle(); load().catch((e) => show('bad', e.message)); }
+    if (window.whenFinanceContextReady) window.whenFinanceContextReady(start);
+    else start();
+  </script>
+</body>
+</html>

@@ -48,15 +48,16 @@ function postJson(urlPath, body) {
 (async () => {
   const changes = [];
 
-  // Critical audit corrections
+  // Critical audit corrections (updated after ops-complete close-out)
   const must = [
-    ['sales', 'invoices-quotes', 'partial', 'الفواتير'],
-    ['sales', 'quotes', 'partial', 'ترويج'],
-    ['sales', 'deposits', 'coming_soon', 'عربون'],
-    ['sales', 'offers-discounts', 'coming_soon', 'خصومات'],
-    ['sales', 'zatca', 'partial', 'ضرائب'],
-    ['purchases', 'vendors', 'partial', 'مصروف'],
-    ['inventory', 'stock-vendors', 'partial', 'مصروف']
+    ['sales', 'invoices-quotes', 'operational', 'الفواتير'],
+    ['sales', 'quotes', 'operational', 'عروض أسعار'],
+    ['sales', 'deposits', 'operational', 'عربون'],
+    ['sales', 'offers-discounts', 'operational', 'خصومات'],
+    ['sales', 'zatca', 'operational', 'ضرائب'],
+    ['sales', 'e-invoice', 'operational', 'إلكتروني'],
+    ['purchases', 'vendors', 'operational', 'مشتريات'],
+    ['inventory', 'stock-vendors', 'operational', 'مصروف']
   ];
 
   must.forEach(([sid, pid, status, labelHint]) => {
@@ -82,9 +83,13 @@ function postJson(urlPath, body) {
 
   // Quotes must NOT claim sales quotations only as "عروض الأسعار" without clarification
   const quotes = catalog.getPage('sales', 'quotes');
-  /ترويج|ليست عروض أسعار مبيعات/.test((quotes.label || '') + (quotes.note || ''))
-    ? pass('quotes-not-sales-quote-claim')
-    : fail('quotes-not-sales-quote-claim', quotes.label);
+  quotes?.status === 'operational' && /sales-quotes\.html/.test(quotes.href || '')
+    ? pass('quotes-sales-quote-operational')
+    : fail('quotes-sales-quote-operational', JSON.stringify(quotes));
+  const promo = catalog.getPage('sales', 'promo-offers');
+  promo?.status === 'operational' && /quick-offers\.html/.test(promo.href || '')
+    ? pass('promo-offers-operational')
+    : fail('promo-offers-operational', JSON.stringify(promo));
 
   // Deposits/discounts keep href (no page delete) but coming_soon badge
   const dep = catalog.getPage('sales', 'deposits');
@@ -94,8 +99,8 @@ function postJson(urlPath, body) {
   // Page settings: all 13 operational with real editor hrefs (batch-1 document settings)
   const psOps = catalog.PAGE_SETTINGS.filter((p) => p.status === 'operational');
   const psSoon = catalog.PAGE_SETTINGS.filter((p) => p.status === 'coming_soon');
-  catalog.PAGE_SETTINGS.length === 13 ? pass('pagesettings-13') : fail('pagesettings-13');
-  psOps.length === 13 ? pass('pagesettings-all-operational', String(psOps.length)) : fail('pagesettings-all-operational', String(psOps.length));
+  catalog.PAGE_SETTINGS.length === 16 ? pass('pagesettings-16') : fail('pagesettings-16');
+  psOps.length === 16 ? pass('pagesettings-all-operational', String(psOps.length)) : fail('pagesettings-all-operational', String(psOps.length));
   psSoon.length === 0 ? pass('pagesettings-none-coming-soon') : fail('pagesettings-none-coming-soon', String(psSoon.length));
   psOps.every((p) => p.href && String(p.href).includes('leadership-doc-settings.html'))
     ? pass('pagesettings-editor-hrefs')
@@ -104,8 +109,10 @@ function postJson(urlPath, body) {
   // Quick access
   const qaAcc = catalog.QUICK_ACCESS.find((q) => q.id === 'qa-accounting');
   const qaInv = catalog.QUICK_ACCESS.find((q) => q.id === 'qa-invoices');
-  qaAcc?.status === 'partial' ? pass('qa-accounting-partial') : fail('qa-accounting-partial');
-  qaInv?.status === 'partial' ? pass('qa-invoices-partial') : fail('qa-invoices-partial');
+  qaAcc?.status === 'operational' && String(qaAcc.href || '').includes('accounting-integration')
+    ? pass('qa-accounting-operational')
+    : fail('qa-accounting-operational', JSON.stringify(qaAcc));
+  qaInv?.status === 'operational' ? pass('qa-invoices-operational') : fail('qa-invoices-operational', qaInv?.status);
 
   // 16 sections intact
   catalog.SECTIONS.length === 16 ? pass('sections-16') : fail('sections-16');
@@ -168,9 +175,9 @@ function postJson(urlPath, body) {
     });
     ui.nav === 16 ? pass('ui-nav-16') : fail('ui-nav-16', String(ui.nav));
     ui.sections === 16 ? pass('ui-sections-16') : fail('ui-sections-16', String(ui.sections));
-    ui.quick.find((q) => /إدارة الفواتير/.test(q.text) && q.status === 'partial')
-      ? pass('ui-quick-invoices-partial')
-      : fail('ui-quick-invoices-partial', JSON.stringify(ui.quick));
+    ui.quick.find((q) => /إدارة الفواتير/.test(q.text) && q.status === 'operational')
+      ? pass('ui-quick-invoices-operational')
+      : fail('ui-quick-invoices-operational', JSON.stringify(ui.quick));
     !ui.hOverflow ? pass('ui-desktop-no-hscroll') : fail('ui-desktop-no-hscroll');
     await page.screenshot({ path: path.join(ART, 'finance-catalog-corrected-desktop.png'), fullPage: false });
 
@@ -184,17 +191,17 @@ function postJson(urlPath, body) {
     const inv = sales.find((s) => /الفواتير/.test(s.label || ''));
     const dep = sales.find((s) => /عربون/.test(s.label || ''));
     const promo = sales.find((s) => /ترويج/.test(s.label || '') || /ترويج/.test(s.note || ''));
-    inv?.status === 'partial' ? pass('ui-sales-invoices-partial') : fail('ui-sales-invoices-partial', JSON.stringify(inv));
-    dep?.status === 'coming_soon' ? pass('ui-sales-deposits-soon') : fail('ui-sales-deposits-soon', JSON.stringify(dep));
+    inv?.status === 'operational' ? pass('ui-sales-invoices-operational') : fail('ui-sales-invoices-operational', JSON.stringify(inv));
+    dep?.status === 'operational' ? pass('ui-sales-deposits-operational') : fail('ui-sales-deposits-operational', JSON.stringify(dep));
     promo ? pass('ui-sales-promo-label') : fail('ui-sales-promo-label');
     await page.screenshot({ path: path.join(ART, 'finance-catalog-corrected-sales.png'), fullPage: false });
 
     await page.click('#fl360-nav .fl360-nav-btn[data-section-id="purchases"]');
     await new Promise((r) => setTimeout(r, 250));
     const purchases = await page.evaluate(() => [...document.querySelectorAll('#fl360-pages a')].map((a) => a.textContent.replace(/\s+/g, ' ')));
-    purchases.some((t) => /موردو المصروفات/.test(t) && /جزئية/.test(t))
-      ? pass('ui-purchases-expense-vendors')
-      : fail('ui-purchases-expense-vendors', purchases[0] || '');
+    purchases.some((t) => /موردو المشتريات/.test(t) && /تشغيلية/.test(t))
+      ? pass('ui-purchases-vendors-operational')
+      : fail('ui-purchases-vendors-operational', purchases.slice(0, 3).join(' | ') || '');
     await page.screenshot({ path: path.join(ART, 'finance-catalog-corrected-purchases.png'), fullPage: false });
 
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
@@ -213,9 +220,9 @@ function postJson(urlPath, body) {
       ops: document.querySelectorAll('#page-settings-list a[data-status="operational"]').length,
       soon: document.querySelectorAll('#page-settings-list [data-status="coming_soon"]').length
     }));
-    settings.total === 13 && settings.ops === 13 && settings.soon === 0
-      ? pass('ui-settings-13')
-      : fail('ui-settings-13', JSON.stringify(settings));
+    settings.total === 16 && settings.ops === 16 && settings.soon === 0
+      ? pass('ui-settings-16')
+      : fail('ui-settings-16', JSON.stringify(settings));
     await page.screenshot({ path: path.join(ART, 'finance-catalog-corrected-page-settings.png'), fullPage: false });
 
     // HR / archive smoke

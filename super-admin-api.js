@@ -345,12 +345,18 @@ const DEFAULT_HOMEPAGE_SETTINGS = {
         secondaryColor: '#ff4f63',
         buttonColor: '#b10011',
         headerBgColor: '#ffffff',
+        headerTextColor: '#171a20',
         textColor: '#171a20'
     },
     typography: {
         headingColor: '#171a20',
         paragraphColor: '#5e636d',
         linkColor: '#1f232b'
+    },
+    heroColors: {
+        backgroundColor: '#000000',
+        accentColor: '#111111',
+        textColor: '#ffffff'
     },
     logoUrl: '/public/naiosh-logo.png',
     heroImageUrl: '/newhome/booking-workspace.svg',
@@ -366,11 +372,12 @@ const DEFAULT_HOMEPAGE_SETTINGS = {
         activeVideoIndex: 0,
         videoUrl: '',
         autoPlaySlider: true,
-        overlayStrength: 0.62
+        overlayStrength: 0.62,
+        backgroundColor: '#000000'
     },
     announcementBar: {
         text: '🔥 خصومات على الخدمات 🔥 | 🚀 ابدأ الآن | 📢 عروض محدودة',
-        backgroundColor: '#1a0208',
+        backgroundColor: '#000000',
         textColor: '#ffffff',
         speed: 28
     },
@@ -878,18 +885,33 @@ const sanitizeHomepageSettings = (input = {}) => {
     const announcementInput = input.announcementBar || {};
     const floatingCardInput = input.floatingCard || {};
 
+    const heroColorsInput = input.heroColors || {};
+    const legacyHeroBg = normalizeColor(
+        heroMediaInput.backgroundColor || heroColorsInput.backgroundColor,
+        DEFAULT_HOMEPAGE_SETTINGS.heroColors.backgroundColor
+    );
+
     return {
         theme: {
             primaryColor: normalizeColor(themeInput.primaryColor, DEFAULT_HOMEPAGE_SETTINGS.theme.primaryColor),
             secondaryColor: normalizeColor(themeInput.secondaryColor, DEFAULT_HOMEPAGE_SETTINGS.theme.secondaryColor),
             buttonColor: normalizeColor(themeInput.buttonColor, DEFAULT_HOMEPAGE_SETTINGS.theme.buttonColor),
             headerBgColor: normalizeColor(themeInput.headerBgColor, DEFAULT_HOMEPAGE_SETTINGS.theme.headerBgColor),
+            headerTextColor: normalizeColor(
+                themeInput.headerTextColor || themeInput.textColor,
+                DEFAULT_HOMEPAGE_SETTINGS.theme.headerTextColor
+            ),
             textColor: normalizeColor(themeInput.textColor, DEFAULT_HOMEPAGE_SETTINGS.theme.textColor)
         },
         typography: {
             headingColor: normalizeColor(typographyInput.headingColor, DEFAULT_HOMEPAGE_SETTINGS.typography.headingColor),
             paragraphColor: normalizeColor(typographyInput.paragraphColor, DEFAULT_HOMEPAGE_SETTINGS.typography.paragraphColor),
             linkColor: normalizeColor(typographyInput.linkColor, DEFAULT_HOMEPAGE_SETTINGS.typography.linkColor)
+        },
+        heroColors: {
+            backgroundColor: normalizeColor(heroColorsInput.backgroundColor, legacyHeroBg),
+            accentColor: normalizeColor(heroColorsInput.accentColor, DEFAULT_HOMEPAGE_SETTINGS.heroColors.accentColor),
+            textColor: normalizeColor(heroColorsInput.textColor, DEFAULT_HOMEPAGE_SETTINGS.heroColors.textColor)
         },
         logoUrl: sanitizeUrlPath(input.logoUrl, DEFAULT_HOMEPAGE_SETTINGS.logoUrl),
         logoPublicId: typeof input.logoPublicId === 'string' && input.logoPublicId.trim()
@@ -908,11 +930,20 @@ const sanitizeHomepageSettings = (input = {}) => {
             activeVideoIndex,
             videoUrl: activeVideoUrl,
             autoPlaySlider: heroMediaInput.autoPlaySlider !== false,
-            overlayStrength: clampNumber(heroMediaInput.overlayStrength, 0.5, 0.7, 0.62)
+            overlayStrength: clampNumber(heroMediaInput.overlayStrength, 0.5, 0.7, 0.62),
+            backgroundColor: normalizeColor(
+                heroColorsInput.backgroundColor || heroMediaInput.backgroundColor,
+                DEFAULT_HOMEPAGE_SETTINGS.heroMedia.backgroundColor
+            )
         },
         announcementBar: {
             text: sanitizeShortText(announcementInput.text, 600) || DEFAULT_HOMEPAGE_SETTINGS.announcementBar.text,
-            backgroundColor: normalizeColor(announcementInput.backgroundColor, DEFAULT_HOMEPAGE_SETTINGS.announcementBar.backgroundColor),
+            backgroundColor: normalizeColor(
+                String(announcementInput.backgroundColor || '').trim().toLowerCase() === '#1a0208'
+                    ? DEFAULT_HOMEPAGE_SETTINGS.announcementBar.backgroundColor
+                    : announcementInput.backgroundColor,
+                DEFAULT_HOMEPAGE_SETTINGS.announcementBar.backgroundColor
+            ),
             textColor: normalizeColor(announcementInput.textColor, DEFAULT_HOMEPAGE_SETTINGS.announcementBar.textColor),
             speed: clampNumber(announcementInput.speed, 10, 120, DEFAULT_HOMEPAGE_SETTINGS.announcementBar.speed)
         },
@@ -2869,6 +2900,7 @@ router.put('/homepage-settings', verifySuperAdmin, homepageSettingsWriteLimiter,
             ...req.body,
             theme: { ...currentSettings.theme, ...(req.body?.theme || {}) },
             typography: { ...currentSettings.typography, ...(req.body?.typography || {}) },
+            heroColors: { ...currentSettings.heroColors, ...(req.body?.heroColors || {}) },
             heroMedia: { ...currentSettings.heroMedia, ...(req.body?.heroMedia || {}) },
             tourMedia: { ...currentSettings.tourMedia, ...(req.body?.tourMedia || {}) }
         };

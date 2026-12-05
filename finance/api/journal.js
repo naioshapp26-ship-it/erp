@@ -393,9 +393,19 @@ async function createJournalEntry(req, res) {
     try {
         const pageSettings = require('../services/page-document-settings');
         const doc = await pageSettings.getDocSettings('journal-entries', pageSettings.resolveTenantId(req));
-        jeSettings = { ...jeSettings, ...(doc.value || {}) };
+        jeSettings = { ...jeSettings, ...(doc.value || {}), _saved: !doc.isDefault };
     } catch (settingsErr) {
         console.warn('journal settings skipped:', settingsErr.message);
+    }
+
+    if (jeSettings._saved && jeSettings.allow_future_dates === false) {
+        const today = new Date().toISOString().slice(0, 10);
+        if (String(entry_date).slice(0, 10) > today) {
+            return res.status(400).json({
+                success: false,
+                error: 'تاريخ القيد في المستقبل ممنوع حسب إعدادات القيود المحاسبية'
+            });
+        }
     }
 
     if (jeSettings.require_description && !String(description || '').trim()) {
