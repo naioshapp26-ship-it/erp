@@ -32,6 +32,14 @@
         { id: 'pos', label: 'نقاط البيع', status: 'operational', href: '/finance/pos.html', note: 'تذاكر بيع محفوظة في Postgres. بلا بوابة دفع خارجية.' },
         {
           id: 'quotes',
+          label: 'عروض أسعار المبيعات',
+          status: 'operational',
+          href: '/finance/sales-quotes.html',
+          settingsDoc: 'quotes',
+          note: 'بنود + صلاحية + ضريبة من إعدادات الصفحة — حفظ PostgreSQL'
+        },
+        {
+          id: 'promo-offers',
           label: 'عروض ترويجية سريعة',
           status: 'operational',
           href: '/finance/quick-offers.html',
@@ -42,6 +50,7 @@
           label: 'الفواتير والتحصيل والميزانيات',
           status: 'operational',
           href: '/finance/invoices-budgets-master.html',
+          settingsDoc: 'sales-invoices',
           note: 'إنشاء/تعديل/حذف فواتير + سداد مخصص + خطة دفع + إنشاء ميزانية'
         },
         { id: 'installments', label: 'الأقساط', status: 'operational', href: '/finance/plan-installments.html' },
@@ -75,7 +84,7 @@
           href: '/finance/deposits.html',
           note: 'عربون محفوظ، وتطبيقه على فاتورة يحدّث المدفوع والمتبقي. ملف localStorage القديم ليس المسار.'
         },
-        { id: 'collection', label: 'التحصيل', status: 'operational', href: '/finance/receivables-collections.html' }
+        { id: 'collection', label: 'التحصيل', status: 'operational', href: '/finance/receivables-collections.html', settingsDoc: 'vouchers' }
       ]
     },
     {
@@ -88,6 +97,7 @@
           label: 'موردو المشتريات',
           status: 'operational',
           href: '/finance/purchase-vendors.html',
+          settingsDoc: 'suppliers',
           note: 'نطاق PURCHASE/BOTH على finance_vendors + ربط أوامر/فواتير/مستحق. موردو المصروفات فقط ما زالوا عبر expenses'
         },
         { id: 'purchase-requests', label: 'طلبات الشراء', status: 'operational', href: '/finance/purchase-requests.html', note: 'طلب مستقل قابل للتحويل إلى أمر شراء' },
@@ -96,6 +106,7 @@
           label: 'أوامر الشراء',
           status: 'operational',
           href: '/finance/purchase-orders.html',
+          settingsDoc: 'purchase-orders',
           note: 'مسودة→اعتماد→استلام/إلغاء، بنود وضرائب، مفوتر/متبقي، تدقيق — منضدة purchase-orders'
         },
         {
@@ -110,6 +121,7 @@
           label: 'فواتير الموردين',
           status: 'operational',
           href: '/finance/purchase-orders.html',
+          settingsDoc: 'purchase-invoices',
           note: 'ربط بأمر معتمد، منع التكرار، اعتماد وسداد جزئي/كامل، بلا حذف بعد الاعتماد'
         },
         {
@@ -126,7 +138,7 @@
       label: 'المنتجات والتكاليف',
       icon: 'fa-boxes-stacked',
       pages: [
-        { id: 'product-settings', label: 'إعدادات المنتجات', status: 'operational', href: '/finance/inventory.html#items', note: 'سجل أصناف وخدمات في Postgres عبر /finance/inventory' },
+        { id: 'product-settings', label: 'إعدادات المنتجات', status: 'operational', href: '/finance/inventory.html#items', settingsDoc: 'products', note: 'سجل أصناف وخدمات في Postgres عبر /finance/inventory' },
         { id: 'product-classify', label: 'تصنيف المنتجات والخدمات', status: 'operational', href: '/finance/inventory.html#categories', note: 'شجرة تصنيفات مستقلة (أب/فرع) + ربط الصنف بـ category_id مع تدقيق. ليست مراكز تكلفة محاسبية.' },
         { id: 'product-costs', label: 'تكاليف المنتجات', status: 'operational', href: '/finance/inventory.html#costs', note: 'متوسط التكلفة المرجح على رصيد الصنف/المستودع عبر /finance/inventory/costs. تكلفة المشروعات خارج النطاق.' },
         { id: 'price-lists', label: 'قوائم الأسعار', status: 'operational', href: '/finance/price-lists.html', note: 'قوائم وبنود محفوظة' },
@@ -235,7 +247,7 @@
         },
         { id: 'cost-centers', label: 'مراكز التكلفة', status: 'operational', href: '/finance/cost-centers.html' },
         { id: 'expenses', label: 'المصروفات', status: 'operational', href: '/finance/expenses.html' },
-        { id: 'journals', label: 'القيود المحاسبية', status: 'operational', href: '/finance/journal.html' },
+        { id: 'journals', label: 'القيود المحاسبية', status: 'operational', href: '/finance/journal.html', settingsDoc: 'journal-entries' },
         { id: 'checks', label: 'دورة الشيكات', status: 'operational', href: '/finance/checks.html', note: 'شيكات محفوظة مع إلغاء بسبب' },
         {
           id: 'accounting-assets',
@@ -288,7 +300,7 @@
       label: 'العملاء',
       icon: 'fa-user-tie',
       pages: [
-        { id: 'customer-followup', label: 'متابعة العملاء', status: 'operational', href: '/finance/customers.html' },
+        { id: 'customer-followup', label: 'متابعة العملاء', status: 'operational', href: '/finance/customers.html', settingsDoc: 'customers' },
         { id: 'loyalty', label: 'نقاط الولاء', status: 'operational', href: '/finance/loyalty.html' },
         { id: 'subscriptions', label: 'الاشتراكات والعضويات', status: 'operational', href: '/finance/subscriptions.html' },
         { id: 'points-balances', label: 'النقاط والأرصدة', status: 'operational', href: '/finance/loyalty.html', note: 'الرصيد مجموع حركات النقاط غير الملغاة' },
@@ -447,7 +459,7 @@
           label: 'إعدادات الصفحات',
           status: 'operational',
           href: '/finance/leadership-page-settings.html',
-          note: 'مركز إعدادات المستندات الـ13 — حفظ PostgreSQL عبر /finance/page-settings'
+          note: 'إعدادات المستندات محفوظة في PostgreSQL عبر /finance/page-settings. الأيقونة تفتح العملية المرتبطة عند وجودها'
         },
         {
           id: 'finance-settings-hub',
@@ -533,106 +545,145 @@
     {
       id: 'print',
       label: 'إعدادات الطباعة',
+      icon: 'fa-print',
       status: 'operational',
       href: '/finance/leadership-doc-settings.html?doc=print',
-      note: 'حفظ وتطبيق إعدادات الطباعة للمستندات المالية'
+      transactionHref: '/finance/invoices-budgets-master.html',
+      note: 'تُطبَّق عند طباعة صفحة الفواتير'
     },
     {
       id: 'quotes',
       label: 'عروض الأسعار',
+      icon: 'fa-file-signature',
       status: 'operational',
       href: '/finance/leadership-doc-settings.html?doc=quotes',
+      transactionHref: '/finance/sales-quotes.html',
       note: 'بادئة الرقم ومدة الصلاحية والضريبة الافتراضية'
     },
     {
       id: 'sales-invoices',
       label: 'فواتير المبيعات',
+      icon: 'fa-file-invoice-dollar',
       status: 'operational',
       href: '/finance/leadership-doc-settings.html?doc=sales-invoices',
+      transactionHref: '/finance/invoices-budgets-master.html',
       note: 'تُطبَّق على إنشاء فواتير /finance/invoices'
     },
     {
       id: 'purchase-orders',
       label: 'أوامر الشراء',
+      icon: 'fa-cart-flatbed',
       status: 'operational',
-      href: '/finance/leadership-doc-settings.html?doc=purchase-orders'
+      href: '/finance/leadership-doc-settings.html?doc=purchase-orders',
+      transactionHref: '/finance/purchase-orders.html',
+      note: 'تُطبَّق بعد الحفظ: البادئة والمورد والاعتماد'
     },
     {
       id: 'purchase-invoices',
       label: 'فواتير المشتريات',
+      icon: 'fa-file-invoice',
       status: 'operational',
-      href: '/finance/leadership-doc-settings.html?doc=purchase-invoices'
+      href: '/finance/leadership-doc-settings.html?doc=purchase-invoices',
+      transactionHref: '/finance/purchase-orders.html',
+      note: 'تُطبَّق على فاتورة المورد بعد حفظ الإعداد'
     },
     {
       id: 'simple-invoices',
       label: 'الفواتير البسيطة',
+      icon: 'fa-receipt',
       status: 'operational',
-      href: '/finance/leadership-doc-settings.html?doc=simple-invoices'
+      href: '/finance/leadership-doc-settings.html?doc=simple-invoices',
+      transactionHref: '/finance/invoices-budgets-master.html',
+      note: 'تُطبَّق عند اختيار نوع الفاتورة البسيطة'
     },
     {
       id: 'vouchers',
       label: 'السندات',
+      icon: 'fa-money-check-dollar',
       status: 'operational',
-      href: '/finance/leadership-doc-settings.html?doc=vouchers'
+      href: '/finance/leadership-doc-settings.html?doc=vouchers',
+      transactionHref: '/finance/receivables-collections.html',
+      note: 'تُطبَّق على سند القبض بعد حفظ الإعداد'
     },
     {
       id: 'credit-notes',
       label: 'الإشعارات الدائنة',
+      icon: 'fa-file-circle-minus',
       status: 'operational',
-      href: '/finance/leadership-doc-settings.html?doc=credit-notes'
+      href: '/finance/leadership-doc-settings.html?doc=credit-notes',
+      transactionHref: '/finance/document-notes.html?type=credit',
+      note: 'إنشاء إشعار دائن محفوظ. لا قيد آلي'
     },
     {
       id: 'debit-notes',
       label: 'الإشعارات المدينة',
+      icon: 'fa-file-circle-plus',
       status: 'operational',
-      href: '/finance/leadership-doc-settings.html?doc=debit-notes'
+      href: '/finance/leadership-doc-settings.html?doc=debit-notes',
+      transactionHref: '/finance/document-notes.html?type=debit',
+      note: 'إنشاء إشعار مدين محفوظ. لا قيد آلي'
     },
     {
       id: 'journal-entries',
       label: 'القيود المحاسبية',
+      icon: 'fa-book',
       status: 'operational',
       href: '/finance/leadership-doc-settings.html?doc=journal-entries',
-      note: 'تُطبَّق عند إنشاء القيود (التوازن والوصف)'
+      transactionHref: '/finance/journal.html',
+      note: 'تُطبَّق عند إنشاء القيود (التوازن والوصف والتاريخ)'
     },
     {
       id: 'products',
       label: 'المنتجات',
+      icon: 'fa-boxes-stacked',
       status: 'operational',
-      href: '/finance/leadership-doc-settings.html?doc=products'
+      href: '/finance/leadership-doc-settings.html?doc=products',
+      transactionHref: '/finance/inventory.html#items',
+      note: 'تُطبَّق على سجل الأصناف في /finance/inventory'
     },
     {
       id: 'customers',
       label: 'العملاء',
+      icon: 'fa-user-group',
       status: 'operational',
       href: '/finance/leadership-doc-settings.html?doc=customers',
+      transactionHref: '/finance/customers.html',
       note: 'تُطبَّق على إنشاء العملاء'
     },
     {
       id: 'suppliers',
       label: 'الموردين',
+      icon: 'fa-truck-field',
       status: 'operational',
       href: '/finance/leadership-doc-settings.html?doc=suppliers',
+      transactionHref: '/finance/purchase-vendors.html',
       note: 'تُطبَّق على إنشاء الموردين'
     },
     {
       id: 'overtime',
       label: 'ساعات العمل الإضافي',
+      icon: 'fa-clock',
       status: 'operational',
       href: '/finance/leadership-doc-settings.html?doc=overtime',
+      transactionHref: '/finance/payroll-overtime.html',
       note: 'بادئة الطلب والأسباب والتداخل والتصدير — تُطبَّق على /finance/payroll-overtime.html'
     },
     {
       id: 'payroll-runs',
       label: 'كشوف الرواتب',
+      icon: 'fa-file-invoice-dollar',
       status: 'operational',
       href: '/finance/leadership-doc-settings.html?doc=payroll-runs',
+      transactionHref: '/finance/payroll-runs.html',
       note: 'ضرائب/تأمينات وحسابات الترحيل — تُطبَّق على إنشاء المسير والقيد'
     },
     {
       id: 'coa-tree',
       label: 'شجرة الحسابات',
+      icon: 'fa-sitemap',
       status: 'operational',
       href: '/finance/leadership-doc-settings.html?doc=coa-tree',
+      transactionHref: '/finance/coa-tree.html',
       note: 'عرض الأرصدة واللغة والمستويات واعتماد التعديل الحساس'
     }
   ];
@@ -647,6 +698,7 @@
   const AUDIT_STATUS_EXPECTATIONS = {
     'sales.pos': 'operational',
     'sales.quotes': 'operational',
+    'sales.promo-offers': 'operational',
     'sales.invoices-quotes': 'operational',
     'sales.installments': 'operational',
     'sales.targets-commissions': 'operational',
@@ -662,7 +714,7 @@
     'purchases.vendor-quotes': 'operational',
     'purchases.vendor-invoices': 'operational',
     'purchases.receiving': 'operational',
-    'inventory.stock-vendors': 'partial',
+    'inventory.stock-vendors': 'operational',
     'reports.balance-sheet': 'partial',
     'settings.page-settings': 'operational',
     'settings.numbering': 'partial',

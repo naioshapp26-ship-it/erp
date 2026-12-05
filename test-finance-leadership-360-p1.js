@@ -86,7 +86,7 @@ function getStatus(urlPath) {
   }, null, 2));
 
   catalog.SECTIONS.length === 16 ? pass('catalog-16-sections') : fail('catalog-16-sections', String(catalog.SECTIONS.length));
-  catalog.PAGE_SETTINGS.length === 13 ? pass('catalog-13-page-settings') : fail('catalog-13-page-settings', String(catalog.PAGE_SETTINGS.length));
+  catalog.PAGE_SETTINGS.length === 16 ? pass('catalog-16-page-settings') : fail('catalog-16-page-settings', String(catalog.PAGE_SETTINGS.length));
   catalog.QUICK_ACCESS.length === 5 ? pass('catalog-quick-access-5') : fail('catalog-quick-access-5');
   !catalog.QUICK_ACCESS.some((q) => /workforce|تخطيط القوى/.test(q.href + q.label))
     ? pass('quick-excludes-workforce')
@@ -207,7 +207,7 @@ function getStatus(urlPath) {
       });
       const expectedSales = catalog.getSection('sales').pages.length;
       salesState.count === expectedSales ? pass(`${label}-sales-pages`) : fail(`${label}-sales-pages`, `${salesState.count}!=${expectedSales}`);
-      salesState.soonCount > 0 ? pass(`${label}-sales-has-coming-soon`) : fail(`${label}-sales-has-coming-soon`);
+      salesState.soonCount === 0 ? pass(`${label}-sales-operational`) : fail(`${label}-sales-operational`, String(salesState.soonCount));
 
       await page.screenshot({ path: path.join(ART, file.replace('.png', '-sales.png')), fullPage: false });
     }
@@ -235,8 +235,8 @@ function getStatus(urlPath) {
         title: document.getElementById('page-settings-title')?.textContent?.trim()
       };
     });
-    settingsState.count === 13 ? pass('settings-13-items') : fail('settings-13-items', String(settingsState.count));
-    settingsState.links === 13 ? pass('settings-all-operational-links', String(settingsState.links)) : fail('settings-all-operational-links', String(settingsState.links));
+    settingsState.count === 16 ? pass('settings-16-items') : fail('settings-16-items', String(settingsState.count));
+    settingsState.links === 32 ? pass('settings-all-operational-links', String(settingsState.links)) : fail('settings-all-operational-links', String(settingsState.links));
     settingsState.soon === 0 ? pass('settings-none-coming-soon') : fail('settings-none-coming-soon', String(settingsState.soon));
     settingsState.title === 'إعدادات الصفحات' ? pass('settings-title') : fail('settings-title', settingsState.title);
     await page.screenshot({ path: path.join(ART, 'finance-leadership-360-page-settings.png'), fullPage: false });

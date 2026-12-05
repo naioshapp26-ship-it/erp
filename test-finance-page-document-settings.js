@@ -136,9 +136,9 @@ async function main() {
     pass('server-up', String(PORT));
 
     const list = await httpJson('GET', '/finance/page-settings');
-    list.status === 200 && list.json?.count === 13
-      ? pass('list-13', String(list.json.count))
-      : fail('list-13', `${list.status} ${list.json?.count}`);
+    list.status === 200 && list.json?.count === 16
+      ? pass('list-16', String(list.json.count))
+      : fail('list-16', `${list.status} ${list.json?.count}`);
 
     const putPrefix = `TB${Date.now().toString().slice(-6)}`;
     const put = await httpJson('PUT', '/finance/page-settings/sales-invoices', {
@@ -252,6 +252,115 @@ async function main() {
     badJe.status === 400 && /وصف/.test(badJe.json?.error || '')
       ? pass('journal-settings-description', String(badJe.status))
       : fail('journal-settings-description', `${badJe.status} ${badJe.json?.error || badJe.raw?.slice(0, 160)}`);
+
+    const futureJe = await httpJson('POST', '/finance/journal/entries', {
+      entity_id: 'HQ001',
+      entry_date: '2099-01-01',
+      description: 'تاريخ مستقبلي',
+      lines: [
+        { account_id: 1, debit_amount: 10, credit_amount: 0 },
+        { account_id: 2, debit_amount: 0, credit_amount: 10 }
+      ]
+    });
+    futureJe.status === 400 && /المستقبل/.test(futureJe.json?.error || '')
+      ? pass('journal-settings-future-date')
+      : fail('journal-settings-future-date', `${futureJe.status} ${futureJe.json?.error || ''}`);
+
+    const poPrefix = `POX${Date.now().toString().slice(-6)}`;
+    await httpJson('PUT', '/finance/page-settings/purchase-orders', {
+      value: {
+        number_prefix: poPrefix,
+        require_vendor: true,
+        default_currency: 'SAR',
+        default_tax_pct: 15,
+        approval_required: true
+      }
+    });
+    const poMissing = await httpJson('POST', '/finance/purchases/orders', {
+      total_amount: 10, entity_id: 'HQ001', status: 'DRAFT'
+    });
+    poMissing.status === 400 && /المورد/.test(poMissing.json?.error || '')
+      ? pass('po-settings-vendor')
+      : fail('po-settings-vendor', `${poMissing.status} ${poMissing.json?.error || ''}`);
+    const poApproved = await httpJson('POST', '/finance/purchases/orders', {
+      vendor_name: 'مورد إعدادات', total_amount: 10, entity_id: 'HQ001', status: 'APPROVED'
+    });
+    poApproved.status === 400 ? pass('po-settings-no-self-approve') : fail('po-settings-no-self-approve', String(poApproved.status));
+    const poOk = await httpJson('POST', '/finance/purchases/orders', {
+      vendor_name: 'مورد إعدادات', total_amount: 25, entity_id: 'HQ001', status: 'DRAFT'
+    });
+    String(poOk.json?.order?.po_number || '').startsWith(poPrefix)
+      ? pass('po-settings-prefix', poOk.json.order.po_number)
+      : fail('po-settings-prefix', `${poOk.status} ${poOk.json?.error || poOk.json?.order?.po_number || ''}`);
+
+    const notePrefix = `CNX${Date.now().toString().slice(-6)}`;
+    await httpJson('PUT', '/finance/page-settings/credit-notes', {
+      value: {
+        number_prefix: notePrefix,
+        require_original_invoice: true,
+        default_tax_pct: 15,
+        auto_journal: true
+      }
+    });
+    const noteMissing = await httpJson('POST', '/finance/notes', {
+      note_type: 'credit', party_name: 'عميل إشعار', amount: 20, entity_id: 'HQ001'
+    });
+    noteMissing.status === 400 ? pass('credit-note-requires-invoice') : fail('credit-note-requires-invoice', `${noteMissing.status} ${noteMissing.json?.error || ''}`);
+
+    const simplePrefix = `SMP${Date.now().toString().slice(-5)}`;
+    await httpJson('PUT', '/finance/page-settings/simple-invoices', {
+      value: {
+        number_prefix: simplePrefix,
+        default_tax_pct: 15,
+        require_customer: true,
+        default_currency: 'SAR'
+      }
+    });
+    if (created?.customer_id) {
+      const simpleInv = await httpJson('POST', '/finance/invoices', {
+        invoice_profile: 'simple',
+        customer_id: created.customer_id,
+        invoice_date: '2026-10-22',
+        due_date: '2026-11-22',
+        entity_id: 'HQ001',
+        entity_type: 'HQ',
+        lines: [{ item_name: 'بند بسيط', quantity: 1, unit_price: 10, tax_percentage: 0 }]
+      });
+      String(simpleInv.json?.invoice?.invoice_number || '').startsWith(simplePrefix)
+        ? pass('simple-invoice-prefix', simpleInv.json.invoice.invoice_number)
+        : fail('simple-invoice-prefix', `${simpleInv.status} ${simpleInv.json?.error || simpleInv.raw?.slice(0, 160)}`);
+      const invoiceId = simpleInv.json?.invoice?.invoice_id;
+      const noteOk = await httpJson('POST', '/finance/notes', {
+        note_type: 'credit',
+        party_name: 'عميل إشعار',
+        amount: 5,
+        original_invoice_id: invoiceId,
+        entity_id: 'HQ001'
+      });
+      String(noteOk.json?.note?.note_number || '').startsWith(notePrefix) && noteOk.json?.journal_posted === false
+        ? pass('credit-note-prefix', noteOk.json.note.note_number)
+        : fail('credit-note-prefix', `${noteOk.status} ${noteOk.json?.error || JSON.stringify(noteOk.json?.note || {})}`);
+      const dbNote = await client.query(
+        `SELECT note_number, note_type FROM finance_document_notes WHERE note_number = $1`,
+        [noteOk.json?.note?.note_number || '']
+      );
+      dbNote.rows[0]?.note_type === 'credit'
+        ? pass('credit-note-postgres')
+        : fail('credit-note-postgres', JSON.stringify(dbNote.rows[0] || null));
+    } else {
+      fail('simple-invoice-prefix', 'no customer');
+    }
+
+    const catalogJs = await new Promise((resolve) => {
+      http.get(`${BASE}/finance/finance-leadership-360-catalog.js`, (res) => {
+        let raw = '';
+        res.on('data', (c) => (raw += c));
+        res.on('end', () => resolve(raw));
+      }).on('error', () => resolve(''));
+    });
+    /fa-print/.test(catalogJs) && /document-notes.html\?type=credit/.test(catalogJs) && /transactionHref/.test(catalogJs)
+      ? pass('settings-icons-linked')
+      : fail('settings-icons-linked');
 
     await client.end();
 

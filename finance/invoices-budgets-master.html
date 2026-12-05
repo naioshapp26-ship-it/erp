@@ -464,6 +464,13 @@
                         <button onclick="this.closest('.modal-overlay').remove()" class="text-slate-500 hover:text-slate-700"><i class="fas fa-times"></i></button>
                     </div>
                     <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                        <div class="md:col-span-2">
+                            <label class="block mb-1 text-slate-600">نوع الفاتورة</label>
+                            <select id="inv-add-profile" class="w-full border rounded-lg px-3 py-2">
+                                <option value="sales">فاتورة مبيعات</option>
+                                <option value="simple">فاتورة بسيطة</option>
+                            </select>
+                        </div>
                         <div>
                             <label class="block mb-1 text-slate-600">العميل</label>
                             <select id="inv-add-customer-id" class="w-full border rounded-lg px-3 py-2">${buildCustomerOptions()}</select>
@@ -581,6 +588,7 @@
             }
 
             const payload = {
+                invoice_profile: document.getElementById('inv-add-profile')?.value || 'sales',
                 customer_id: Number(customerIdValue),
                 invoice_date: invoiceDateValue,
                 due_date: dueDateValue,
@@ -1185,7 +1193,42 @@
             URL.revokeObjectURL(url);
         }
 
-        function printReport() { window.print(); }
+        async function printReport() {
+            try {
+                const res = await fetch('/finance/page-settings/print', {
+                    headers: window.getFinanceHeaders ? window.getFinanceHeaders() : {},
+                    credentials: 'same-origin'
+                });
+                const data = await res.json();
+                const value = (data.item && data.item.value) || {};
+                const allowed = { A4: 'A4', A5: 'A5', Letter: 'Letter' };
+                const size = allowed[value.paper_size] || 'A4';
+                const margin = Number(value.margin_mm);
+                const marginMm = Number.isFinite(margin) ? margin : 12;
+                let style = document.getElementById('finance-print-settings');
+                if (!style) {
+                    style = document.createElement('style');
+                    style.id = 'finance-print-settings';
+                    document.head.appendChild(style);
+                }
+                style.textContent = `@media print { @page { size: ${size}; margin: ${marginMm}mm; } }`;
+                let footer = document.getElementById('finance-print-footer');
+                if (!footer) {
+                    footer = document.createElement('div');
+                    footer.id = 'finance-print-footer';
+                    footer.style.display = 'none';
+                    document.body.appendChild(footer);
+                }
+                const parts = [];
+                if (value.show_company_name !== false) parts.push('نايوش هوب 360');
+                if (value.footer_text) parts.push(String(value.footer_text));
+                footer.textContent = parts.join(' — ');
+                footer.style.cssText = value.footer_text || value.show_company_name !== false
+                    ? 'display:block;margin-top:12px;font-weight:700;text-align:center;'
+                    : 'display:none;';
+            } catch (e) { /* الطباعة تستمر بإعداد المتصفح */ }
+            window.print();
+        }
         function refreshData() { loadData(); }
 
         document.addEventListener('DOMContentLoaded', () => {

@@ -10,7 +10,20 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../../db');
+const pageDocumentSettings = require('../services/page-document-settings');
 const { denyUnless } = require('../services/purchases-authz');
+
+async function savedSettings(req, docId) {
+  try {
+    const doc = await pageDocumentSettings.getDocSettings(docId, pageDocumentSettings.resolveTenantId(req));
+    if (!doc || doc.isDefault) return null;
+    return doc.value || {};
+  } catch (error) {
+    console.warn(`${docId} settings skipped:`, error.message);
+    return null;
+  }
+}
+
 
 function mapPurchasesAction(req) {
   const method = String(req.method || 'GET').toUpperCase();
@@ -320,16 +333,21 @@ router.post('/orders', async (req, res) => {
     await ensureTables();
     const b = req.body || {};
     const eid = entityId(req, b);
+    const settings = await savedSettings(req, 'purchase-orders');
     const who = actor(req, b);
     const lines = normalizeLines(b.lines);
     if (!lines.length) {
       return res.status(400).json({ success: false, error: 'يلزم بند شراء واحد على الأقل', code: 'LINES_REQUIRED' });
     }
     if (!String(b.vendor_name || '').trim() && !b.vendor_id) {
-      return res.status(400).json({ success: false, error: 'المورد مطلوب', code: 'VENDOR_REQUIRED' });
+      return res.status(400).json({ success: false, error: 'المورد مطلوب حسب إعدادات أوامر الشراء', code: 'VENDOR_REQUIRED' });
+    }
+    if (settings && settings.approval_required !== false && ['APPROVED', 'POSTED'].includes(String(b.status || '').toUpperCase())) {
+      return res.status(400).json({ success: false, error: 'لا يُعتمد أمر الشراء من طلب الإنشاء حسب الإعدادات' });
     }
     const totals = totalsFromLines(lines);
-    const poNumber = b.po_number || `PO-${Date.now()}`;
+    const prefix = String((settings && settings.number_prefix) || 'PO').trim() || 'PO';
+    const poNumber = b.po_number || `${prefix}-${Date.now()}`;
     await client.query('BEGIN');
     const r = await client.query(
       `INSERT INTO finance_purchase_orders
@@ -358,7 +376,7 @@ router.post('/orders', async (req, res) => {
     await replacePoLines(client, order.po_id, lines);
     await client.query('COMMIT');
     const detail = await loadPoDetail(order.po_id, eid);
-    res.status(201).json({ success: true, ...detail });
+    res.status(201).json({ success: true, ...detail, settings_applied: !!settings });
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     res.status(e.code === '23505' ? 409 : 500).json({ success: false, error: e.message });
@@ -585,8 +603,22 @@ router.post('/vendor-invoices', async (req, res) => {
     await ensureTables();
     const b = req.body || {};
     const eid = entityId(req, b);
+    const settings = await savedSettings(req, 'purchase-invoices');
     const who = actor(req, b);
-    const invNo = String(b.invoice_number || '').trim() || `VI-${Date.now()}`;
+    if (settings && settings.require_po_link && !b.po_id) {
+      return res.status(400).json({ success: false, error: 'ربط أمر الشراء مطلوب حسب إعدادات فواتير المشتريات' });
+    }
+    let dueDate = b.due_date || null;
+    if (settings && !dueDate) {
+      const days = Number(settings.due_days);
+      if (Number.isFinite(days) && days >= 0) {
+        const d = new Date(b.invoice_date || new Date().toISOString().slice(0, 10));
+        d.setDate(d.getDate() + days);
+        dueDate = d.toISOString().slice(0, 10);
+      }
+    }
+    const prefix = String((settings && settings.number_prefix) || 'VI').trim() || 'VI';
+    const invNo = String(b.invoice_number || '').trim() || `${prefix}-${Date.now()}`;
     const total = Number(b.total_amount || 0);
     const tax = Number(b.tax_amount || 0);
     const subtotal = Number(b.subtotal != null ? b.subtotal : Math.max(total - tax, 0));
@@ -637,7 +669,7 @@ router.post('/vendor-invoices', async (req, res) => {
         b.vendor_name || (po && po.vendor_name) || null,
         b.po_id || null,
         b.invoice_date || new Date().toISOString().slice(0, 10),
-        b.due_date || null,
+        dueDate,
         'OPEN',
         b.currency_code || (po && po.currency_code) || 'SAR',
         subtotal,
@@ -651,7 +683,7 @@ router.post('/vendor-invoices', async (req, res) => {
         JSON.stringify([{ action: 'create', by: who, at: new Date().toISOString(), po_id: b.po_id || null }])
       ]
     );
-    res.status(201).json({ success: true, invoice: r.rows[0] });
+    res.status(201).json({ success: true, invoice: r.rows[0], settings_applied: !!settings });
   } catch (e) {
     res.status(e.code === '23505' ? 409 : 500).json({
       success: false,
