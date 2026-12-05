@@ -136,9 +136,9 @@ async function main() {
     pass('server-up', String(PORT));
 
     const list = await httpJson('GET', '/finance/page-settings');
-    list.status === 200 && list.json?.count === 13
-      ? pass('list-13', String(list.json.count))
-      : fail('list-13', `${list.status} ${list.json?.count}`);
+    list.status === 200 && list.json?.count === 16
+      ? pass('list-16', String(list.json.count))
+      : fail('list-16', `${list.status} ${list.json?.count}`);
 
     const putPrefix = `TB${Date.now().toString().slice(-6)}`;
     const put = await httpJson('PUT', '/finance/page-settings/sales-invoices', {

@@ -29,7 +29,7 @@
       label: 'المبيعات',
       icon: 'fa-cart-shopping',
       pages: [
-        { id: 'pos', label: 'نقاط البيع', status: 'coming_soon', href: null, note: 'غير منفّذ بعد — لا يفتح صفحة وهمية' },
+        { id: 'pos', label: 'نقاط البيع', status: 'operational', href: '/finance/pos.html', note: 'تذاكر بيع محفوظة في Postgres. بلا بوابة دفع خارجية.' },
         {
           id: 'quotes',
           label: 'عروض أسعار المبيعات',
@@ -41,9 +41,9 @@
         {
           id: 'promo-offers',
           label: 'عروض ترويجية سريعة',
-          status: 'partial',
+          status: 'operational',
           href: '/finance/quick-offers.html',
-          note: 'خصومات ترويجية محفوظة — منفصلة عن عروض الأسعار'
+          note: 'إنشاء/صلاحية/أصناف/خصم + تطبيق على الفاتورة والضريبة. ليست عروض أسعار مبيعات مستقلة. الإرسال الحكومي غير مطلوب هنا.'
         },
         {
           id: 'invoices-quotes',
@@ -54,20 +54,20 @@
           note: 'إنشاء/تعديل/حذف فواتير + سداد مخصص + خطة دفع + إنشاء ميزانية'
         },
         { id: 'installments', label: 'الأقساط', status: 'operational', href: '/finance/plan-installments.html' },
+        { id: 'targets-commissions', label: 'المبيعات المستهدفة والعمولات', status: 'operational', href: '/finance/sales-targets.html', note: 'الهدف يُقارن بمجموع فواتير الفترة. العمولات في /finance/commissions.html' },
         {
-          id: 'targets-commissions',
-          label: 'المبيعات المستهدفة والعمولات',
+          id: 'e-invoice',
+          label: 'الفاتورة الإلكترونية',
           status: 'operational',
-          href: '/finance/sales-targets-commissions.html',
-          note: 'أهداف المندوبين وعمولاتهم — حفظ PostgreSQL'
+          href: '/finance/e-invoice-queue.html',
+          note: 'دورة محلية تشغيلية: جاهز→طابور→تحقق/رفض→أرشفة مع صلاحيات وسجل تدقيق في Postgres. الإرسال للجهة الضريبية غير موصول (CONNECTOR_ABSENT).'
         },
-        { id: 'e-invoice', label: 'الفاتورة الإلكترونية', status: 'coming_soon', href: null, note: 'غير منفّذ بعد — بلا تكامل حكومي' },
         {
           id: 'zatca',
           label: 'إعدادات الضرائب الداخلية',
-          status: 'partial',
+          status: 'operational',
           href: '/manage-tax-settings.html',
-          note: 'إدارة معدلات ضريبية داخلية — ليست تكامل هيئة الزكاة والدخل أو فاتورة إلكترونية حكومية'
+          note: 'معدلات حسب الكيان وتاريخ السريان والإعفاءات + سجل تدقيق، مربوطة بالفواتير. ليست تكامل هيئة حكومية.'
         },
         { id: 'return-policy', label: 'سياسة الاسترجاع', status: 'operational', href: '/finance/return-policy.html' },
         {
@@ -81,8 +81,8 @@
           id: 'deposits',
           label: 'العربون والدفعات المتقدمة',
           status: 'operational',
-          href: '/finance/deposits-advance-payments.html',
-          note: 'حفظ وقراءة من PostgreSQL عبر /finance/deposits'
+          href: '/finance/deposits.html',
+          note: 'عربون محفوظ، وتطبيقه على فاتورة يحدّث المدفوع والمتبقي. ملف localStorage القديم ليس المسار.'
         },
         { id: 'collection', label: 'التحصيل', status: 'operational', href: '/finance/receivables-collections.html', settingsDoc: 'vouchers' }
       ]
@@ -94,17 +94,43 @@
       pages: [
         {
           id: 'vendors',
-          label: 'موردو المصروفات',
-          status: 'partial',
-          href: '/finance/expenses.html',
+          label: 'موردو المشتريات',
+          status: 'operational',
+          href: '/finance/purchase-vendors.html',
           settingsDoc: 'suppliers',
-          note: 'إدارة موردين مرتبطة بالمصروفات فقط — ليست دورة مشتريات (طلبات/أوامر/استلام)'
+          note: 'نطاق PURCHASE/BOTH على finance_vendors + ربط أوامر/فواتير/مستحق. موردو المصروفات فقط ما زالوا عبر expenses'
         },
-        { id: 'purchase-requests', label: 'طلبات الشراء', status: 'partial', href: '/finance/purchase-orders.html', note: 'مسار أوامر الشراء — طلبات رسمية لاحقًا' },
-        { id: 'purchase-orders', label: 'أوامر الشراء', status: 'operational', href: '/finance/purchase-orders.html', settingsDoc: 'purchase-orders' },
-        { id: 'vendor-quotes', label: 'عروض أسعار الموردين', status: 'partial', href: '/finance/purchase-orders.html', note: 'عبر أوامر الشراء مؤقتًا' },
-        { id: 'vendor-invoices', label: 'فواتير الموردين', status: 'operational', href: '/finance/purchase-orders.html', settingsDoc: 'purchase-invoices' },
-        { id: 'receiving', label: 'الاستلام ومتابعة المشتريات', status: 'partial', href: '/finance/purchase-orders.html', note: 'متابعة عبر حالة أمر الشراء' }
+        { id: 'purchase-requests', label: 'طلبات الشراء', status: 'operational', href: '/finance/purchase-requests.html', note: 'طلب مستقل قابل للتحويل إلى أمر شراء' },
+        {
+          id: 'purchase-orders',
+          label: 'أوامر الشراء',
+          status: 'operational',
+          href: '/finance/purchase-orders.html',
+          settingsDoc: 'purchase-orders',
+          note: 'مسودة→اعتماد→استلام/إلغاء، بنود وضرائب، مفوتر/متبقي، تدقيق — منضدة purchase-orders'
+        },
+        {
+          id: 'vendor-quotes',
+          label: 'عروض أسعار الموردين',
+          status: 'operational',
+          href: '/finance/vendor-quotes.html',
+          note: 'وحدة مستقلة: مسودة→إرسال→قبول/رفض→تحويل لأمر شراء مع بنود وتدقيق'
+        },
+        {
+          id: 'vendor-invoices',
+          label: 'فواتير الموردين',
+          status: 'operational',
+          href: '/finance/purchase-orders.html',
+          settingsDoc: 'purchase-invoices',
+          note: 'ربط بأمر معتمد، منع التكرار، اعتماد وسداد جزئي/كامل، بلا حذف بعد الاعتماد'
+        },
+        {
+          id: 'receiving',
+          label: 'الاستلام ومتابعة المشتريات',
+          status: 'operational',
+          href: '/finance/purchase-receiving.html',
+          note: 'شاشة مستقلة: استلام أمر معتمد يزيد المخزون وينشئ قيد GRNI عبر stock-link'
+        }
       ]
     },
     {
@@ -112,18 +138,11 @@
       label: 'المنتجات والتكاليف',
       icon: 'fa-boxes-stacked',
       pages: [
-        {
-          id: 'product-settings',
-          label: 'إعدادات المنتجات',
-          status: 'operational',
-          href: '/finance/leadership-doc-settings.html?doc=products',
-          settingsDoc: 'products',
-          note: 'تُحفظ في PostgreSQL وتُقرأ عند تفعيل سجل الأصناف'
-        },
-        { id: 'product-classify', label: 'تصنيف المنتجات والخدمات', status: 'coming_soon', href: null },
-        { id: 'product-costs', label: 'تكاليف المنتجات', status: 'coming_soon', href: null },
-        { id: 'price-lists', label: 'قوائم الأسعار', status: 'coming_soon', href: null },
-        { id: 'margins', label: 'احتساب التكلفة وهوامش الربح', status: 'coming_soon', href: null }
+        { id: 'product-settings', label: 'إعدادات المنتجات', status: 'operational', href: '/finance/inventory.html#items', settingsDoc: 'products', note: 'سجل أصناف وخدمات في Postgres عبر /finance/inventory' },
+        { id: 'product-classify', label: 'تصنيف المنتجات والخدمات', status: 'operational', href: '/finance/inventory.html#categories', note: 'شجرة تصنيفات مستقلة (أب/فرع) + ربط الصنف بـ category_id مع تدقيق. ليست مراكز تكلفة محاسبية.' },
+        { id: 'product-costs', label: 'تكاليف المنتجات', status: 'operational', href: '/finance/inventory.html#costs', note: 'متوسط التكلفة المرجح على رصيد الصنف/المستودع عبر /finance/inventory/costs. تكلفة المشروعات خارج النطاق.' },
+        { id: 'price-lists', label: 'قوائم الأسعار', status: 'operational', href: '/finance/price-lists.html', note: 'قوائم وبنود محفوظة' },
+        { id: 'margins', label: 'احتساب التكلفة وهوامش الربح', status: 'operational', href: '/finance/inventory.html#margins', note: 'هامش الوحدة + تجميع حسب التصنيف عبر /finance/inventory/margins-by-category. ليست ربحية أقسام GL كاملة.' }
       ]
     },
     {
@@ -131,19 +150,25 @@
       label: 'المخزون',
       icon: 'fa-warehouse',
       pages: [
-        { id: 'stock', label: 'المخزون', status: 'coming_soon', href: null },
-        { id: 'product-mgmt', label: 'إدارة المنتجات', status: 'coming_soon', href: null },
-        { id: 'stock-purchases', label: 'المشتريات المرتبطة بالمخزون', status: 'coming_soon', href: null },
+        { id: 'stock', label: 'المخزون', status: 'operational', href: '/finance/inventory.html', note: 'أرصدة وحركات فعلية. الرصيد السالب ممنوع. القيد يُنشأ عند استلام أمر شراء معتمد أو صرف فاتورة أو مرتجع، لا عند الإدخال اليدوي' },
+        { id: 'product-mgmt', label: 'إدارة المنتجات', status: 'operational', href: '/finance/inventory.html#items' },
+        {
+          id: 'stock-purchases',
+          label: 'المشتريات المرتبطة بالمخزون',
+          status: 'operational',
+          href: '/finance/inventory.html#links',
+          note: 'عرض أوامر الشراء وإيصالات المخزون عبر /finance/inventory/purchase-links. إنشاء/اعتماد الأمر وحده لا يحرّك الرصيد — الاستلام المعتمد يفعل.'
+        },
         {
           id: 'stock-vendors',
-          label: 'موردو المصروفات (مرجع)',
-          status: 'partial',
-          href: '/finance/expenses.html',
-          note: 'نفس موردي المصروفات — ليست إدارة موردي مخزون/مشتريات مكتملة'
+          label: 'موردو المشتريات (مرجع)',
+          status: 'operational',
+          href: '/finance/purchase-vendors.html',
+          note: 'إدارة موردي المشتريات؛ موردي المصروفات يبقون في expenses عند الحاجة'
         },
-        { id: 'procurement-cycle', label: 'دورة المشتريات', status: 'coming_soon', href: null },
-        { id: 'warehouse-docs', label: 'الأذون المخزنية', status: 'coming_soon', href: null },
-        { id: 'stock-count', label: 'إدارة الجرد', status: 'coming_soon', href: null }
+        { id: 'procurement-cycle', label: 'دورة المشتريات', status: 'operational', href: '/finance/purchase-requests.html', note: 'من طلب الشراء إلى أمر الشراء' },
+        { id: 'warehouse-docs', label: 'الأذون المخزنية', status: 'operational', href: '/finance/inventory.html#moves', note: 'إذن إدخال وإخراج وتحويل وتسوية. الحركة المعتمدة لا تُعدَّل' },
+        { id: 'stock-count', label: 'إدارة الجرد', status: 'operational', href: '/finance/inventory.html#counts', note: 'مسودة جرد بسبب موثق ثم اعتماد ينشئ تسوية مخزون عند وجود فرق — مع صلاحيات وإلغاء مسودة.' }
       ]
     },
     {
@@ -167,7 +192,7 @@
           href: '/finance/fixed-assets.html',
           note: 'احتساب ضمن صفحة الأصول — التحقق من اكتمال الترحيل المحاسبي لاحقًا'
         },
-        { id: 'asset-moves', label: 'حركة الأصول ونقلها واستبعادها', status: 'coming_soon', href: null }
+        { id: 'asset-moves', label: 'حركة الأصول ونقلها واستبعادها', status: 'operational', href: '/finance/asset-moves.html', note: 'نقل أو استبعاد أو بيع أصل قائم، والإلغاء يعكس آخر حالة' }
       ]
     },
     {
@@ -176,6 +201,20 @@
       icon: 'fa-money-check-dollar',
       pages: [
         {
+          id: 'payroll-hub',
+          label: 'وحدة الرواتب (مستقلة)',
+          status: 'operational',
+          href: '/finance/payroll-hub.html',
+          note: 'لوحة رئيسية: موظفون → إنشاء مسير → مسيرات سابقة → تقارير/تصدير'
+        },
+        {
+          id: 'payroll-employees',
+          label: 'الموظفون ورواتبهم',
+          status: 'operational',
+          href: '/finance/payroll-employees.html',
+          note: 'بطاقات راتب أساسية في PostgreSQL لاستخدامها في المسيرات التالية'
+        },
+        {
           id: 'attendance',
           label: 'الحضور والانصراف',
           status: 'operational',
@@ -183,7 +222,13 @@
           note: 'رابط تكامل — القسم الأساسي: الموارد البشرية'
         },
         { id: 'overtime', label: 'ساعات العمل الإضافي', status: 'operational', href: '/finance/payroll-overtime.html' },
-        { id: 'payroll-runs', label: 'كشوف الرواتب', status: 'operational', href: '/finance/payroll-runs.html' },
+        {
+          id: 'payroll-runs',
+          label: 'كشوف الرواتب',
+          status: 'operational',
+          href: '/finance/payroll-runs.html',
+          note: 'معالج إنشاء + قائمة بدون فتح تلقائي + مسير 13 عمودًا بعد الاختيار'
+        },
         { id: 'bank-batches', label: 'دفعات البنوك للرواتب', status: 'operational', href: '/finance/payroll-bank-batches.html' }
       ]
     },
@@ -196,14 +241,14 @@
         {
           id: 'coa-tree',
           label: 'شجرة الحسابات',
-          status: 'partial',
-          href: '/finance/chart-accounts-ui-design.html',
-          note: 'واجهة تصميم شجرة — مكملة لدليل الحسابات'
+          status: 'operational',
+          href: '/finance/coa-tree.html',
+          note: 'شجرة هرمية تشغيلية + أرصدة قيود + ربط الرواتب/الترحيل'
         },
-        { id: 'cost-centers', label: 'مراكز التكلفة', status: 'coming_soon', href: null },
+        { id: 'cost-centers', label: 'مراكز التكلفة', status: 'operational', href: '/finance/cost-centers.html' },
         { id: 'expenses', label: 'المصروفات', status: 'operational', href: '/finance/expenses.html' },
         { id: 'journals', label: 'القيود المحاسبية', status: 'operational', href: '/finance/journal.html', settingsDoc: 'journal-entries' },
-        { id: 'checks', label: 'دورة الشيكات', status: 'coming_soon', href: null },
+        { id: 'checks', label: 'دورة الشيكات', status: 'operational', href: '/finance/checks.html', note: 'شيكات محفوظة مع إلغاء بسبب' },
         {
           id: 'accounting-assets',
           label: 'إدارة الأصول المحاسبية',
@@ -213,10 +258,10 @@
         },
         {
           id: 'payroll-link',
-          label: 'الربط بكشوف الرواتب والدفعات',
-          status: 'partial',
-          href: '/finance/payroll-runs.html',
-          note: 'يفتح كشوف الرواتب — جسر GL الكامل مرحلة لاحقة'
+          label: 'الربط المحاسبي بكشوف الرواتب',
+          status: 'operational',
+          href: '/finance/journal.html',
+          note: 'بعد اعتماد المسير وترحيله — القيد يظهر في دفتر القيود؛ التشغيل اليومي من وحدة الرواتب'
         }
       ]
     },
@@ -256,10 +301,10 @@
       icon: 'fa-user-tie',
       pages: [
         { id: 'customer-followup', label: 'متابعة العملاء', status: 'operational', href: '/finance/customers.html', settingsDoc: 'customers' },
-        { id: 'loyalty', label: 'نقاط الولاء', status: 'coming_soon', href: null },
-        { id: 'subscriptions', label: 'الاشتراكات والعضويات', status: 'coming_soon', href: null },
-        { id: 'points-balances', label: 'النقاط والأرصدة', status: 'coming_soon', href: null },
-        { id: 'insurance', label: 'التأمينات', status: 'coming_soon', href: null }
+        { id: 'loyalty', label: 'نقاط الولاء', status: 'operational', href: '/finance/loyalty.html' },
+        { id: 'subscriptions', label: 'الاشتراكات والعضويات', status: 'operational', href: '/finance/subscriptions.html' },
+        { id: 'points-balances', label: 'النقاط والأرصدة', status: 'operational', href: '/finance/loyalty.html', note: 'الرصيد مجموع حركات النقاط غير الملغاة' },
+        { id: 'insurance', label: 'التأمينات', status: 'operational', href: '/finance/insurance.html' }
       ]
     },
     {
@@ -309,9 +354,9 @@
       label: 'المهام والمشاريع',
       icon: 'fa-diagram-project',
       pages: [
-        { id: 'tasks', label: 'المهام', status: 'coming_soon', href: null },
-        { id: 'projects', label: 'المشاريع', status: 'coming_soon', href: null },
-        { id: 'project-costing', label: 'ربط المصروفات والإيرادات والتكاليف بالمشاريع', status: 'coming_soon', href: null }
+        { id: 'tasks', label: 'المهام', status: 'operational', href: '/finance/tasks.html' },
+        { id: 'projects', label: 'المشاريع', status: 'operational', href: '/finance/projects.html' },
+        { id: 'project-costing', label: 'ربط المصروفات والإيرادات والتكاليف بالمشاريع', status: 'operational', href: '/finance/project-costs.html' }
       ]
     },
     {
@@ -319,8 +364,8 @@
       label: 'قيود البنود المؤتمتة',
       icon: 'fa-robot',
       pages: [
-        { id: 'auto-rules', label: 'قواعد توليد القيود تلقائيًا', status: 'coming_soon', href: null },
-        { id: 'op-account-map', label: 'ربط أنواع العمليات بالحسابات', status: 'coming_soon', href: null },
+        { id: 'auto-rules', label: 'قواعد توليد القيود تلقائيًا', status: 'operational', href: '/finance/auto-journal-rules.html', note: 'التنفيذ ينشئ قيدًا متوازنًا على الحسابين المحددين' },
+        { id: 'op-account-map', label: 'ربط أنواع العمليات بالحسابات', status: 'operational', href: '/finance/auto-journal-rules.html', note: 'الربط هو حساب المدين والدائن داخل القاعدة' },
         {
           id: 'pre-post-review',
           label: 'مراجعة القيود قبل الترحيل',
@@ -328,7 +373,7 @@
           href: '/finance/journal.html',
           note: 'مراجعة عبر دفتر القيود — بلا محرك قواعد مؤتمت'
         },
-        { id: 'exec-log', label: 'سجل التنفيذ والأخطاء', status: 'coming_soon', href: null }
+        { id: 'exec-log', label: 'سجل التنفيذ والأخطاء', status: 'operational', href: '/finance/auto-journal-rules.html', note: 'كل تنفيذ ناجح يُحفظ كسجل auto-runs مع رقم القيد' }
       ]
     },
     {
@@ -339,9 +384,9 @@
         {
           id: 'gov-integrations',
           label: 'الخدمات والتكاملات الحكومية المصرح بها',
-          status: 'coming_soon',
-          href: null,
-          note: 'لا تكامل وهمي — يُفعَّل بعد اعتماد المفاتيح'
+          status: 'partial',
+          href: '/finance/gov-integrations.html',
+          note: 'سجل الجهات فقط. تعليم الخدمة متصلة مرفوض لأن الموصل غير موجود'
         }
       ]
     },
@@ -350,13 +395,13 @@
       label: 'التشغيل',
       icon: 'fa-gears',
       pages: [
-        { id: 'work-orders', label: 'أوامر الشغل', status: 'coming_soon', href: null },
-        { id: 'workflow', label: 'دورة العمل', status: 'coming_soon', href: null },
-        { id: 'bookings', label: 'الحجوزات', status: 'coming_soon', href: null },
-        { id: 'rentals', label: 'إدارة الإيجارات والوحدات', status: 'coming_soon', href: null },
-        { id: 'lease-contracts', label: 'عقود الإيجار', status: 'coming_soon', href: null },
-        { id: 'time-tracking', label: 'تتبع الوقت', status: 'coming_soon', href: null },
-        { id: 'manufacturing', label: 'إدارة التصنيع', status: 'coming_soon', href: null }
+        { id: 'work-orders', label: 'أوامر الشغل', status: 'operational', href: '/finance/work-orders.html' },
+        { id: 'workflow', label: 'دورة العمل', status: 'operational', href: '/finance/workflows.html', note: 'قوالب خطوات محفوظة. صندوق الموافقات الحالي غير مربوط تلقائيًا.' },
+        { id: 'bookings', label: 'الحجوزات', status: 'operational', href: '/finance/bookings.html' },
+        { id: 'rentals', label: 'إدارة الإيجارات والوحدات', status: 'operational', href: '/finance/rentals.html' },
+        { id: 'lease-contracts', label: 'عقود الإيجار', status: 'operational', href: '/finance/leases.html' },
+        { id: 'time-tracking', label: 'تتبع الوقت', status: 'operational', href: '/finance/time-entries.html' },
+        { id: 'manufacturing', label: 'إدارة التصنيع', status: 'operational', href: '/finance/manufacturing.html', note: 'قائمة مكونات محفوظة. لا أوامر إنتاج متعددة المراحل.' }
       ]
     },
     {
@@ -371,9 +416,15 @@
           href: '/finance/financial-reports-ai-journal.html',
           note: 'تقارير مجمّعة جزئية — ليست مركز تقارير موحّدًا'
         },
-        { id: 'report-export', label: 'تصدير التقارير', status: 'coming_soon', href: null },
+        { id: 'report-export', label: 'تصدير التقارير', status: 'operational', href: '/finance/report-exports.html', note: 'CSV للفواتير والعملاء والمصروفات من Postgres' },
         { id: 'pnl', label: 'تقارير الأرباح والخسائر', status: 'operational', href: '/finance/income-statement.html' },
-        { id: 'balance-sheet', label: 'الميزانية العمومية', status: 'operational', href: '/finance/balance-sheet.html' },
+        {
+          id: 'balance-sheet',
+          label: 'الميزانية العمومية',
+          status: 'partial',
+          href: '/finance/balance-sheet.html',
+          note: 'الواجهة موجودة لكن GET /finance/balance-sheet يفشل (جدول finance_balance_sheet غير موجود) — بلا migration في هذا الإصلاح'
+        },
         { id: 'cashflow', label: 'التدفقات النقدية', status: 'operational', href: '/finance/cashflow-summary.html' },
         {
           id: 'trial-balance',
@@ -408,7 +459,7 @@
           label: 'إعدادات الصفحات',
           status: 'operational',
           href: '/finance/leadership-page-settings.html',
-          note: '13 إعدادًا محفوظًا. الأيقونة تفتح العملية المرتبطة عند وجودها'
+          note: 'إعدادات المستندات محفوظة في PostgreSQL عبر /finance/page-settings. الأيقونة تفتح العملية المرتبطة عند وجودها'
         },
         {
           id: 'finance-settings-hub',
@@ -420,16 +471,16 @@
         {
           id: 'numbering',
           label: 'أنظمة الترقيم',
-          status: 'operational',
+          status: 'partial',
           href: '/settings/numbering-systems',
-          note: 'ترقيم Enterprise عام'
+          note: 'ترقيم Enterprise عام — إعدادات ترقيم المستندات المالية عبر إعدادات الصفحات'
         },
         {
           id: 'print-templates',
           label: 'قوالب الطباعة',
-          status: 'operational',
+          status: 'partial',
           href: '/settings/print-templates',
-          note: 'قوالب طباعة عامة — ليست إعدادات مستند مبيعات مخصصًا بعد'
+          note: 'قوالب طباعة عامة — إعداد طباعة المستندات المالية عبر إعدادات الصفحات'
         }
       ]
     }
@@ -437,15 +488,22 @@
 
   /** PR #182 finance functions re-surfaced on Finance (keep HR copies; do not delete). */
   const QUICK_ACCESS = [
-    { id: 'qa-expenses', label: 'إدارة المصروفات', icon: 'fa-receipt', href: '/finance/expenses.html', status: 'operational' },
+    {
+      id: 'qa-expenses',
+      label: 'إدارة المصروفات',
+      icon: 'fa-receipt',
+      href: '/finance/expenses.html',
+      status: 'operational',
+      note: 'حفظ وترحيل قيد من دليل الحسابات عند الاعتماد، وعكس معتمد بدل حذف الأثر'
+    },
     { id: 'qa-journal', label: 'مركز القيود المحاسبية', icon: 'fa-book', href: '/finance/journal.html', status: 'operational' },
     {
       id: 'qa-accounting',
       label: 'التكامل المحاسبي',
       icon: 'fa-network-wired',
-      href: '/finance/unified-accounting-overview.html',
-      status: 'partial',
-      note: 'لوحة عرض/تنقل — تغطية جزئية'
+      href: '/finance/accounting-integration.html',
+      status: 'operational',
+      note: 'ربط الفواتير/المدفوعات/المصروفات/المخزون بالقيود + عرض المرجع والتوازن وعكس القيد المعتمد'
     },
     { id: 'qa-payments', label: 'المدفوعات', icon: 'fa-money-check-dollar', href: '/finance/payments.html', status: 'operational' },
     {
@@ -580,8 +638,8 @@
       icon: 'fa-boxes-stacked',
       status: 'operational',
       href: '/finance/leadership-doc-settings.html?doc=products',
-      transactionHref: '/finance/leadership-doc-settings.html?doc=products',
-      note: 'الإعداد محفوظ. سجل الأصناف التشغيلي على فرع المخزون'
+      transactionHref: '/finance/inventory.html#items',
+      note: 'تُطبَّق على سجل الأصناف في /finance/inventory'
     },
     {
       id: 'customers',
@@ -598,8 +656,35 @@
       icon: 'fa-truck-field',
       status: 'operational',
       href: '/finance/leadership-doc-settings.html?doc=suppliers',
-      transactionHref: '/finance/expenses.html',
+      transactionHref: '/finance/purchase-vendors.html',
       note: 'تُطبَّق على إنشاء الموردين'
+    },
+    {
+      id: 'overtime',
+      label: 'ساعات العمل الإضافي',
+      icon: 'fa-clock',
+      status: 'operational',
+      href: '/finance/leadership-doc-settings.html?doc=overtime',
+      transactionHref: '/finance/payroll-overtime.html',
+      note: 'بادئة الطلب والأسباب والتداخل والتصدير — تُطبَّق على /finance/payroll-overtime.html'
+    },
+    {
+      id: 'payroll-runs',
+      label: 'كشوف الرواتب',
+      icon: 'fa-file-invoice-dollar',
+      status: 'operational',
+      href: '/finance/leadership-doc-settings.html?doc=payroll-runs',
+      transactionHref: '/finance/payroll-runs.html',
+      note: 'ضرائب/تأمينات وحسابات الترحيل — تُطبَّق على إنشاء المسير والقيد'
+    },
+    {
+      id: 'coa-tree',
+      label: 'شجرة الحسابات',
+      icon: 'fa-sitemap',
+      status: 'operational',
+      href: '/finance/leadership-doc-settings.html?doc=coa-tree',
+      transactionHref: '/finance/coa-tree.html',
+      note: 'عرض الأرصدة واللغة والمستويات واعتماد التعديل الحساس'
     }
   ];
 
@@ -611,27 +696,31 @@
 
   /** Expected post-audit status map for regression tests (pageId → status). */
   const AUDIT_STATUS_EXPECTATIONS = {
-    'sales.pos': 'coming_soon',
+    'sales.pos': 'operational',
     'sales.quotes': 'operational',
-    'sales.promo-offers': 'partial',
+    'sales.promo-offers': 'operational',
     'sales.invoices-quotes': 'operational',
     'sales.installments': 'operational',
     'sales.targets-commissions': 'operational',
-    'sales.e-invoice': 'coming_soon',
-    'sales.zatca': 'partial',
+    'sales.e-invoice': 'operational',
+    'sales.zatca': 'operational',
     'sales.return-policy': 'operational',
     'sales.offers-discounts': 'operational',
     'sales.deposits': 'operational',
     'sales.collection': 'operational',
-    'purchases.vendors': 'partial',
-    'purchases.purchase-requests': 'partial',
+    'purchases.vendors': 'operational',
+    'purchases.purchase-requests': 'operational',
     'purchases.purchase-orders': 'operational',
-    'purchases.vendor-quotes': 'partial',
+    'purchases.vendor-quotes': 'operational',
     'purchases.vendor-invoices': 'operational',
-    'purchases.receiving': 'partial',
-    'inventory.stock-vendors': 'partial',
-    'qa.qa-accounting': 'partial',
-    'qa.qa-invoices': 'partial',
+    'purchases.receiving': 'operational',
+    'inventory.stock-vendors': 'operational',
+    'reports.balance-sheet': 'partial',
+    'settings.page-settings': 'operational',
+    'settings.numbering': 'partial',
+    'settings.print-templates': 'partial',
+    'qa.qa-accounting': 'operational',
+    'qa.qa-invoices': 'operational',
     'qa.qa-expenses': 'operational',
     'qa.qa-journal': 'operational',
     'qa.qa-payments': 'operational',
@@ -647,7 +736,13 @@
     'pagesettings.journal-entries': 'operational',
     'pagesettings.products': 'operational',
     'pagesettings.customers': 'operational',
-    'pagesettings.suppliers': 'operational'
+    'pagesettings.suppliers': 'operational',
+    'pagesettings.overtime': 'operational',
+    'pagesettings.payroll-runs': 'operational',
+    'pagesettings.coa-tree': 'operational',
+    'payroll.overtime': 'operational',
+    'payroll.payroll-runs': 'operational',
+    'accounts.coa-tree': 'operational'
   };
 
   function resolveHref(page, sectionId) {

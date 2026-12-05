@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const db = require('../../db');
+const { fieldMeta, validateField } = require('../finance-field-labels');
 
 const DOC_DEFS = {
   print: {
@@ -111,6 +112,107 @@ const DOC_DEFS = {
       allow_future_dates: false
     }
   },
+  overtime: {
+    label_ar: 'إعدادات ساعات العمل الإضافي',
+    default_value: {
+      page_title: 'ساعات العمل الإضافي',
+      page_subtitle: 'طلبات إضافية تشغيلية مع اعتماد وترحيل لكشف الرواتب مرة واحدة.',
+      custom_section_title: 'ملاحظات تشغيلية',
+      custom_section_text: '',
+      number_prefix: 'OT',
+      require_reason: true,
+      allow_overlap: false,
+      show_department: true,
+      show_day_type: true,
+      show_rate_column: true,
+      show_reason_column: false,
+      show_btn_policy: true,
+      show_btn_excel: true,
+      show_btn_csv: true,
+      show_btn_print: true,
+      export_excel: true,
+      export_pdf: true,
+      default_day_type: 'NORMAL',
+      print_footer: ''
+    }
+  },
+  'payroll-runs': {
+    label_ar: 'إعدادات كشوف الرواتب',
+    default_value: {
+      page_title: 'كشوف الرواتب',
+      page_subtitle: 'نظام رواتب تشغيلي: إنشاء مسير → إضافة/تعديل رواتب الموظفين → احتساب → اعتماد → تصدير.',
+      custom_section_title: 'تنبيه صرف',
+      custom_section_text: 'التحويل البنكي ومتطلبات الملفات البنكية قابلة للضبط حسب الدولة — تصدير Excel لا يثبت الامتثال وحده.',
+      number_prefix: 'PR',
+      payroll_country: 'SA',
+      currency: 'SAR',
+      tax_pct: 0,
+      insurance_pct: 9.75,
+      insurance_sign: 'negative',
+      insurance_base: 'base_salary',
+      bank_file_format: 'SA_WPS',
+      bank_file_note: 'ملف بنكي قابل للضبط حسب الدولة/البنك.',
+      default_allowances: 0,
+      ot_fold_into: 'other_allowances',
+      run_type_label: 'المسير العام',
+      payroll_title_template: 'مسير الرواتب لـ {date} - {run_type}',
+      excluded_title_template: 'الموظفين المستبعدين لـ {date} - {run_type}',
+      print_orientation: 'landscape',
+      print_header: '',
+      expense_account_code: '5100',
+      payable_account_code: '2150',
+      deductions_account_code: '',
+      require_approval_before_post: true,
+      show_col_employee_code: true,
+      show_col_name: true,
+      show_col_department: true,
+      show_col_nationality: true,
+      show_col_base: true,
+      show_col_housing: true,
+      show_col_nature: true,
+      show_col_transport: true,
+      show_col_other: true,
+      show_col_gross: true,
+      show_col_insurance: true,
+      show_col_advance: true,
+      show_col_net: true,
+      show_col_allowances: true,
+      show_col_incentives: false,
+      show_col_overtime: false,
+      show_col_deductions: true,
+      show_btn_excel: true,
+      show_btn_csv: true,
+      show_btn_print: true,
+      show_btn_add_employee: true,
+      show_btn_import: true,
+      export_excel: true,
+      export_csv: true,
+      export_pdf: true,
+      bank_transfer_enabled: false,
+      print_footer: ''
+    }
+  },
+  'coa-tree': {
+    label_ar: 'إعدادات شجرة الحسابات',
+    default_value: {
+      page_title: 'شجرة الحسابات',
+      page_subtitle: 'شجرة هرمية من الحسابات الفعلية مع أرصدة القيود.',
+      custom_section_title: 'ملاحظة دليل',
+      custom_section_text: '',
+      show_english_name: true,
+      show_balances: true,
+      show_inactive: false,
+      show_btn_excel: true,
+      show_btn_csv: true,
+      show_btn_print: true,
+      show_btn_expand: true,
+      expand_levels: 2,
+      require_approval_for_edit: false,
+      default_currency: 'SAR',
+      export_excel: true,
+      print_footer: ''
+    }
+  },
   products: {
     label_ar: 'إعدادات المنتجات',
     default_value: {
@@ -195,7 +297,7 @@ function resolveTenantId(req) {
 async function getDocSettings(docId, tenantId = 0) {
   await ensureSchema();
   if (!DOC_DEFS[docId]) {
-    const err = new Error(`Unknown document settings id: ${docId}`);
+    const err = new Error('إعدادات هذا المستند غير معروفة.');
     err.status = 404;
     throw err;
   }
@@ -238,18 +340,33 @@ async function getDocSettings(docId, tenantId = 0) {
 async function putDocSettings(docId, tenantId, value, actorId = null, reason = null) {
   await ensureSchema();
   if (!DOC_DEFS[docId]) {
-    const err = new Error(`Unknown document settings id: ${docId}`);
+    const err = new Error('إعدادات هذا المستند غير معروفة.');
     err.status = 404;
     throw err;
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    const err = new Error('value must be a JSON object');
+    const err = new Error('أرسل الإعدادات في شكل بيانات منظمة.');
     err.status = 400;
     throw err;
   }
   const key = definitionKey(docId);
   const defaults = DOC_DEFS[docId].default_value;
-  const merged = { ...defaults, ...value };
+  const merged = { ...defaults };
+  for (const key of Object.keys(defaults)) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    let next = value[key];
+    const meta = fieldMeta(key, defaults[key]);
+    if (meta.widget === 'currency' && next != null) next = String(next).trim().toUpperCase();
+    if (meta.widget === 'number' && next != null && next !== '') next = Number(next);
+    if (meta.widget === 'boolean') next = !!next;
+    const problem = validateField(key, next, defaults[key]);
+    if (problem) {
+      const err = new Error(problem);
+      err.status = 400;
+      throw err;
+    }
+    merged[key] = next;
+  }
   const existing = await db.query(
     `SELECT id, value, version
      FROM setting_values
@@ -334,13 +451,29 @@ function getFieldSchema(docId) {
   const def = DOC_DEFS[docId];
   if (!def) return null;
   const fields = Object.entries(def.default_value).map(([name, sample]) => {
-    let type = typeof sample;
-    if (type === 'boolean') type = 'boolean';
-    else if (type === 'number') type = 'number';
-    else type = 'string';
-    return { name, type, default: sample };
+    const meta = fieldMeta(name, sample);
+    const type = meta.widget === 'boolean' ? 'boolean' : meta.widget === 'number' ? 'number' : 'string';
+    return {
+      name,
+      type,
+      default: sample,
+      label_ar: meta.label_ar,
+      hint_ar: meta.hint_ar,
+      group_ar: meta.group_ar,
+      widget: meta.widget,
+      options: meta.options
+    };
   });
-  return { docId, label_ar: def.label_ar, fields };
+  const groups = [];
+  fields.forEach((field) => {
+    let group = groups.find((item) => item.label_ar === field.group_ar);
+    if (!group) {
+      group = { label_ar: field.group_ar, fields: [] };
+      groups.push(group);
+    }
+    group.fields.push(field);
+  });
+  return { docId, label_ar: def.label_ar, fields, groups };
 }
 
 module.exports = {

@@ -165,6 +165,16 @@ const injectFormValidationAssets = (html) => {
   return injectBodyAssetIfExists(withCss, '/public/form-validation.js', scriptTag);
 };
 
+const ERP_DIALOGS_ASSET_VERSION = '20261026dlg1';
+
+const injectErpDialogAssets = (html) => {
+  if (!html) return html;
+  const cssTag = `<link rel="stylesheet" href="/public/erp-dialogs.css?v=${ERP_DIALOGS_ASSET_VERSION}">`;
+  const scriptTag = `<script src="/public/erp-dialogs.js?v=${ERP_DIALOGS_ASSET_VERSION}"></script>`;
+  const output = injectHeadAssetIfExists(html, '/public/erp-dialogs.css', cssTag);
+  return injectBodyAssetIfExists(output, '/public/erp-dialogs.js', scriptTag);
+};
+
 const sendHtmlWithNumberFormat = (res, filePath, req = null) => {
   fs.readFile(filePath, 'utf8', (err, html) => {
     if (err) {
@@ -304,28 +314,34 @@ const prepareHtmlPayload = (html, filePath, req = null) => {
   }
   const withNumberFormat = injectNumberFormatScript(payload);
   const withFormValidation = injectFormValidationAssets(withNumberFormat);
+  const withErpDialogs = injectErpDialogAssets(withFormValidation);
   if (fileName === 'login-page.html' || fileName === 'register.html') {
-    return injectTenantBrandingAssets(injectDarkModeAssets(withFormValidation));
+    return injectTenantBrandingAssets(injectDarkModeAssets(withErpDialogs));
   }
   const isNewhomePage = filePath.includes(`${path.sep}newhome${path.sep}`);
   if (isNewhomePage) {
-    const withDarkMode = injectDarkModeAssets(withFormValidation);
+    const withDarkMode = injectDarkModeAssets(withErpDialogs);
     if (isPublicHomepageFile(filePath)) {
       return withDarkMode;
     }
     return injectGlobalBackButtonAssets(withDarkMode);
   }
-  const withGlobalBack = injectGlobalBackButtonAssets(withFormValidation);
+  const withGlobalBack = injectGlobalBackButtonAssets(withErpDialogs);
   const withBranding = injectTenantBrandingAssets(injectDarkModeAssets(withGlobalBack));
   const requestPath = String(req?.originalUrl || req?.path || '').split('?')[0];
   const { normalizeTenantAwareRequestPath } = require('./tenant-domain');
   const logicalPath = normalizeTenantAwareRequestPath(requestPath);
   const { resolveNavigationContext } = require('./gai-hub-navigation');
   const navContext = resolveNavigationContext(logicalPath);
-  const shouldInjectShell = logicalPath === '/hr'
+  // Leadership 360 lives on /finance with its own pages. Do not wrap those
+  // responses in the governed-admin / HR shell. HR and GAI routes keep theirs.
+  const isFinanceLeadershipPath = logicalPath === '/finance' || logicalPath.startsWith('/finance/');
+  const shouldInjectShell = !isFinanceLeadershipPath && (
+    logicalPath === '/hr'
     || logicalPath.startsWith('/hr/')
     || navContext === 'gai-finance'
-    || navContext === 'finance-keep';
+    || navContext === 'finance-keep'
+  );
   if (shouldInjectShell) {
     return injectHrPortalShellAssets(withBranding, logicalPath);
   }
@@ -1770,6 +1786,9 @@ const ensureAcceptedEmployeesTable = async () => {
       CREATE INDEX IF NOT EXISTS idx_accepted_employees_hire_date ON accepted_employees(hire_date);
       CREATE UNIQUE INDEX IF NOT EXISTS uq_accepted_employees_identity ON accepted_employees(full_name, job_title, hire_date, entity_id);
     `);
+    await db.query(`ALTER TABLE accepted_employees ADD COLUMN IF NOT EXISTS converted_employee_id TEXT`);
+    await db.query(`ALTER TABLE accepted_employees ADD COLUMN IF NOT EXISTS converted_at TIMESTAMP`);
+    await db.query(`ALTER TABLE accepted_employees ADD COLUMN IF NOT EXISTS conversion_note TEXT`);
     console.log('✅ accepted_employees table ready');
   } catch (error) {
     console.error('❌ Failed to ensure accepted_employees table:', error);
@@ -3151,6 +3170,7 @@ const protectedHtmlExactPaths = new Set([
   '/home',
   '/archive',
   '/smart-management',
+  // /data-analysis is public (landing-page visitor entry) — not gated
   '/incubators-platforms',
   '/services-events-center',
   '/hierarchy',
@@ -3188,6 +3208,10 @@ const getPageKeysForPath = (requestPath) => {
   if (p === '/dashboard.html' || p === '/home') return ['dashboard'];
   if (p === '/smart-management' || p.startsWith('/smart-management/')) {
     return ['hr', 'finance', 'records-archive-home'];
+  }
+  // Public marketing page linked from the ERP landing header (no session required).
+  if (p === '/data-analysis' || p.startsWith('/data-analysis/')) {
+    return null;
   }
   if (p === '/incubators-platforms' || p.startsWith('/incubators-platforms/')) {
     return ['branches-hub', 'incubators-hub', 'platforms', 'e-offices'];
@@ -3497,21 +3521,14 @@ app.get('/finance*', (req, res, next) => {
       ? `    <script src="/finance/finance-context.js"></script>\n    <script src="/finance/finance-help.js?v=20260215"></script>\n    <script src="${TENANT_PATH_CLIENT_SRC}"></script>\n    <script src="/tenant-branding.js"></script>\n`
       : `    <link rel="stylesheet" href="/finance/brand-theme.css?v=20260215">\n    <script src="/finance/brand-theme.js"></script>\n    <script src="/finance/finance-context.js"></script>\n    <script src="/finance/finance-help.js?v=20260215"></script>\n    <script src="${TENANT_PATH_CLIENT_SRC}"></script>\n    <script src="/tenant-branding.js"></script>\n`;
     const injected = html.replace('</head>', `${injection}</head>`);
-    let payload = injectGlobalBackButtonAssets(injectFormValidationAssets(injected));
+    let payload = injectErpDialogAssets(
+      injectGlobalBackButtonAssets(injectFormValidationAssets(injected))
+    );
     if (req?.tenant && req?.tenantIdentity) {
       const { injectTenantBrandingHtml } = require('./tenant-branding-html-injector');
       payload = injectTenantBrandingHtml(payload, req.tenantIdentity, req.tenant);
     }
-    // Finance KEEP pages keep their native finance UI (no HR shell).
-    // Finance MOVED → GAI pages get trusted gai-finance navigation context only.
-    const { normalizeTenantAwareRequestPath } = require('./tenant-domain');
-    const { resolveNavigationContext } = require('./gai-hub-navigation');
-    const logicalFinancePath = normalizeTenantAwareRequestPath(
-      String(req?.originalUrl || req?.path || requestPath || '').split('?')[0]
-    );
-    if (resolveNavigationContext(logicalFinancePath) === 'gai-finance') {
-      payload = injectHrPortalShellAssets(payload, logicalFinancePath);
-    }
+    // /finance HTML is Leadership 360. Same files and APIs; no GAI/HR shell.
     res.type('html').send(payload);
   } catch (error) {
     console.error('[finance html] failed to serve page:', req.path, error.message);
@@ -3570,7 +3587,25 @@ app.use('/finance/quick-offers', quickOffersRoutes);
 const itemDiscountsRoutes = require('./finance/api/item-discounts');
 app.use('/finance/item-discounts', itemDiscountsRoutes);
 const purchaseOrdersRoutes = require('./finance/api/purchase-orders');
+const purchaseQuotesRoutes = require('./finance/api/purchase-quotes');
+const purchaseVendorsRoutes = require('./finance/api/purchase-vendors');
+const purchaseReceivingRoutes = require('./finance/api/purchase-receiving');
 app.use('/finance/purchases', purchaseOrdersRoutes);
+app.use('/finance/purchases', purchaseQuotesRoutes);
+app.use('/finance/purchases', purchaseVendorsRoutes);
+app.use('/finance/purchases', purchaseReceivingRoutes);
+const inventoryRoutes = require('./finance/api/inventory');
+app.use('/finance/inventory', inventoryRoutes);
+const financeOpsRoutes = require('./finance/api/ops-ledgers');
+app.use('/finance/ops', financeOpsRoutes);
+const eInvoiceQueueRoutes = require('./finance/api/e-invoice-queue');
+app.use('/finance/e-invoice', eInvoiceQueueRoutes);
+const payrollOpsRoutes = require('./finance/api/payroll-ops');
+app.use('/finance/payroll-ops', payrollOpsRoutes);
+const coaTreeRoutes = require('./finance/api/coa-tree');
+app.use('/finance/coa-tree', coaTreeRoutes);
+const accountingIntegrationRoutes = require('./finance/api/accounting-integration');
+app.use('/finance/accounting-integration', accountingIntegrationRoutes);
 
 // Finance Return Requests API Routes
 const returnRequestsRoutes = require('./finance/api/return-requests');
@@ -3753,6 +3788,8 @@ const expensesAPI = require('./finance/api/expenses');
 app.get('/finance/expenses/test', expensesAPI.testConnection);
 app.get('/finance/expenses', expensesAPI.getExpenses);
 app.post('/finance/expenses', expensesAPI.createExpense);
+app.post('/finance/expenses/:id/post', expensesAPI.postExpense);
+app.post('/finance/expenses/:id/cancel', expensesAPI.cancelExpense);
 app.put('/finance/expenses/:id', expensesAPI.updateExpense);
 app.delete('/finance/expenses/:id', expensesAPI.deleteExpense);
 app.post('/finance/vendors', expensesAPI.createVendor);
@@ -4601,7 +4638,7 @@ app.get('/u/:username', (req, res) => {
 // HR landing serve (direct path + nested)
 const hrRouteMap = {
   '/hr': 'hr-home.html',
-  '/hr/employees': 'admin-erp-hr.html',
+  '/hr/employees': 'hr-employee-360.html',
   '/hr/requests': 'requests-processing.html',
   '/hr/my-requests': 'hr-my-requests.html',
   '/hr/pending-actions': 'hr-pending-actions.html',
@@ -4664,7 +4701,8 @@ const hrRouteMap = {
   '/hr/third-party-services': 'hr-ops-workspace.html',
   '/hr/circulars': 'hr-ops-workspace.html',
   '/hr/letters': 'hr-ops-workspace.html',
-  '/hr/recruitment': 'hr-ops-workspace.html',
+  // التوظيف والاستقطاب = مسار المرشحين (new-hires)، وليس لوحة ops عامة
+  '/hr/recruitment': 'new-hires.html',
   '/hr/offers-benefits': 'hr-ops-workspace.html',
   '/hr/surveys': 'hr-ops-workspace.html',
   '/hr/reports': 'hr-ops-workspace.html'
@@ -4763,6 +4801,22 @@ const serveSmartManagement = (req, res, next) => {
 };
 app.get('/smart-management', serveSmartManagement);
 app.get('/smart-management/', serveSmartManagement);
+
+const serveErpDataAnalysis = (req, res, next) => {
+  try {
+    const hasExt = path.extname(req.path || '') !== '';
+    if (hasExt) return next();
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+    sendHtmlWithNumberFormat(res, path.join(__dirname, 'data-analysis.html'), req);
+  } catch (error) {
+    res.status(500).send('Data analysis page not available');
+  }
+};
+app.get('/data-analysis', serveErpDataAnalysis);
+app.get('/data-analysis/', serveErpDataAnalysis);
+app.get('/data-analysis.html', serveErpDataAnalysis);
 
 // Incubators & Business Platforms portal (entry hub only — does not alter the four systems)
 const serveIncubatorsPlatforms = (req, res, next) => {
@@ -9220,10 +9274,41 @@ app.patch('/api/installment-plan-types/:id/toggle-active', async (req, res) => {
 // TAX SETTINGS APIs
 // ========================================
 
+const { ensureTaxSettingsExtras } = require('./finance/services/tax-and-offers');
+
+function parseExemptItemCodes(raw) {
+  if (Array.isArray(raw)) {
+    return raw.map((c) => String(c || '').trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    return raw.split(/[,|\n]/).map((c) => c.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+async function writeTaxSettingsAudit({ taxId, action, actor, beforeValue, afterValue }) {
+  try {
+    await db.query(
+      `INSERT INTO tax_settings_audit (tax_id, action, actor, before_value, after_value)
+       VALUES ($1, $2, $3, $4::jsonb, $5::jsonb)`,
+      [
+        taxId || null,
+        action,
+        actor || 'system',
+        beforeValue ? JSON.stringify(beforeValue) : null,
+        afterValue ? JSON.stringify(afterValue) : null
+      ]
+    );
+  } catch (auditErr) {
+    console.warn('tax_settings_audit write skipped:', auditErr.message);
+  }
+}
+
 // Get all tax settings
 app.get('/api/tax-settings', async (req, res) => {
   try {
-    const { is_active, branch_id, tax_type } = req.query;
+    await ensureTaxSettingsExtras(db);
+    const { is_active, branch_id, tax_type, entity_id, on_date } = req.query;
     let query = 'SELECT * FROM tax_settings WHERE 1=1';
     let params = [];
     let paramIndex = 1;
@@ -9240,14 +9325,27 @@ app.get('/api/tax-settings', async (req, res) => {
       paramIndex++;
     }
 
+    if (entity_id) {
+      query += ` AND (entity_id IS NULL OR entity_id = $${paramIndex})`;
+      params.push(entity_id);
+      paramIndex++;
+    }
+
     if (tax_type) {
       query += ` AND tax_type = $${paramIndex}`;
       params.push(tax_type);
       paramIndex++;
     }
 
+    if (on_date) {
+      query += ` AND (effective_from IS NULL OR effective_from <= $${paramIndex}::date)
+                 AND (effective_to IS NULL OR effective_to >= $${paramIndex}::date)`;
+      params.push(String(on_date).slice(0, 10));
+      paramIndex++;
+    }
+
     query += ' ORDER BY branch_id DESC NULLS FIRST, priority, tax_name_ar';
-    
+
     const result = await db.query(query, params);
     res.json(result.rows);
   } catch (error) {
@@ -9256,9 +9354,25 @@ app.get('/api/tax-settings', async (req, res) => {
   }
 });
 
+app.get('/api/tax-settings/:id/audit', async (req, res) => {
+  try {
+    await ensureTaxSettingsExtras(db);
+    const { id } = req.params;
+    const result = await db.query(
+      `SELECT * FROM tax_settings_audit WHERE tax_id = $1 ORDER BY created_at DESC, id DESC LIMIT 100`,
+      [id]
+    );
+    res.json({ success: true, audit: result.rows });
+  } catch (error) {
+    console.error('Error fetching tax settings audit:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Get tax setting by ID
 app.get('/api/tax-settings/:id', async (req, res) => {
   try {
+    await ensureTaxSettingsExtras(db);
     const { id } = req.params;
     const result = await db.query('SELECT * FROM tax_settings WHERE id = $1', [id]);
 
@@ -9276,6 +9390,7 @@ app.get('/api/tax-settings/:id', async (req, res) => {
 // Create new tax setting
 app.post('/api/tax-settings', async (req, res) => {
   try {
+    await ensureTaxSettingsExtras(db);
     const {
       tax_code,
       tax_name_ar,
@@ -9295,6 +9410,10 @@ app.post('/api/tax-settings', async (req, res) => {
       priority,
       min_amount,
       max_amount,
+      entity_id,
+      effective_from,
+      effective_to,
+      exempt_item_codes,
       created_by
     } = req.body;
 
@@ -9302,22 +9421,43 @@ app.post('/api/tax-settings', async (req, res) => {
       return res.status(400).json({ error: 'البيانات المطلوبة: tax_code, tax_name_ar, default_rate' });
     }
 
+    const rate = Number(default_rate);
+    if (!Number.isFinite(rate) || rate < 0) {
+      return res.status(400).json({ error: 'معدل الضريبة يجب أن يكون رقمًا غير سالب — لا تُفترض نسب قانونية افتراضية' });
+    }
+
+    const exempt = parseExemptItemCodes(exempt_item_codes);
+    const actor = created_by || req.user?.email || req.session?.user?.email || 'system';
+
     const result = await db.query(
       `INSERT INTO tax_settings (
         tax_code, tax_name_ar, tax_name_en, description_ar, description_en, tax_type,
         default_rate, branch_id, branch_name_ar, branch_specific_rate, is_active,
         applicable_on, calculation_method, include_in_total, is_default, priority,
-        min_amount, max_amount, created_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+        min_amount, max_amount, created_by,
+        entity_id, effective_from, effective_to, exempt_item_codes
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+                $20, $21, $22, $23)
       RETURNING *`,
       [
         tax_code, tax_name_ar, tax_name_en, description_ar, description_en,
-        tax_type || 'VAT', default_rate, branch_id || null, branch_name_ar || null,
+        tax_type || 'VAT', rate, branch_id || null, branch_name_ar || null,
         branch_specific_rate || null, is_active !== false, applicable_on || 'invoice',
         calculation_method || 'percentage', include_in_total !== false, is_default || false,
-        priority || 0, min_amount || null, max_amount || null, created_by || 'system'
+        priority || 0, min_amount || null, max_amount || null, actor,
+        entity_id || null,
+        effective_from || null,
+        effective_to || null,
+        exempt
       ]
     );
+
+    await writeTaxSettingsAudit({
+      taxId: result.rows[0].id,
+      action: 'create',
+      actor,
+      afterValue: result.rows[0]
+    });
 
     res.status(201).json(result.rows[0]);
   } catch (error) {
@@ -9329,6 +9469,7 @@ app.post('/api/tax-settings', async (req, res) => {
 // Update tax setting
 app.put('/api/tax-settings/:id', async (req, res) => {
   try {
+    await ensureTaxSettingsExtras(db);
     const { id } = req.params;
     const {
       tax_code,
@@ -9349,8 +9490,28 @@ app.put('/api/tax-settings/:id', async (req, res) => {
       priority,
       min_amount,
       max_amount,
+      entity_id,
+      effective_from,
+      effective_to,
+      exempt_item_codes,
       updated_by
     } = req.body;
+
+    if (default_rate !== undefined && default_rate !== null) {
+      const rate = Number(default_rate);
+      if (!Number.isFinite(rate) || rate < 0) {
+        return res.status(400).json({ error: 'معدل الضريبة يجب أن يكون رقمًا غير سالب' });
+      }
+    }
+
+    const before = await db.query('SELECT * FROM tax_settings WHERE id = $1', [id]);
+    if (before.rows.length === 0) {
+      return res.status(404).json({ error: 'إعداد الضريبة غير موجود' });
+    }
+
+    const actor = updated_by || req.user?.email || req.session?.user?.email || 'system';
+    const hasExempt = Object.prototype.hasOwnProperty.call(req.body, 'exempt_item_codes');
+    const exempt = hasExempt ? parseExemptItemCodes(exempt_item_codes) : null;
 
     const result = await db.query(
       `UPDATE tax_settings SET
@@ -9372,21 +9533,31 @@ app.put('/api/tax-settings/:id', async (req, res) => {
         priority = COALESCE($16, priority),
         min_amount = COALESCE($17, min_amount),
         max_amount = COALESCE($18, max_amount),
-        updated_by = $19,
+        entity_id = COALESCE($19, entity_id),
+        effective_from = COALESCE($20, effective_from),
+        effective_to = COALESCE($21, effective_to),
+        exempt_item_codes = COALESCE($22, exempt_item_codes),
+        updated_by = $23,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $20
+      WHERE id = $24
       RETURNING *`,
       [
         tax_code, tax_name_ar, tax_name_en, description_ar, description_en, tax_type,
         default_rate, branch_id, branch_name_ar, branch_specific_rate, is_active,
         applicable_on, calculation_method, include_in_total, is_default, priority,
-        min_amount, max_amount, updated_by || 'system', id
+        min_amount, max_amount,
+        entity_id, effective_from, effective_to, exempt,
+        actor, id
       ]
     );
 
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'إعداد الضريبة غير موجود' });
-    }
+    await writeTaxSettingsAudit({
+      taxId: Number(id),
+      action: 'update',
+      actor,
+      beforeValue: before.rows[0],
+      afterValue: result.rows[0]
+    });
 
     res.json(result.rows[0]);
   } catch (error) {
@@ -9398,7 +9569,9 @@ app.put('/api/tax-settings/:id', async (req, res) => {
 // Delete tax setting
 app.delete('/api/tax-settings/:id', async (req, res) => {
   try {
+    await ensureTaxSettingsExtras(db);
     const { id } = req.params;
+    const before = await db.query('SELECT * FROM tax_settings WHERE id = $1', [id]);
 
     const result = await db.query(
       'DELETE FROM tax_settings WHERE id = $1 RETURNING id',
@@ -9408,6 +9581,13 @@ app.delete('/api/tax-settings/:id', async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'إعداد الضريبة غير موجود' });
     }
+
+    await writeTaxSettingsAudit({
+      taxId: Number(id),
+      action: 'delete',
+      actor: req.user?.email || req.session?.user?.email || 'system',
+      beforeValue: before.rows[0] || null
+    });
 
     res.json({ success: true, message: 'تم حذف إعداد الضريبة بنجاح' });
   } catch (error) {
@@ -9419,7 +9599,9 @@ app.delete('/api/tax-settings/:id', async (req, res) => {
 // Toggle tax setting active status
 app.patch('/api/tax-settings/:id/toggle-active', async (req, res) => {
   try {
+    await ensureTaxSettingsExtras(db);
     const { id } = req.params;
+    const before = await db.query('SELECT * FROM tax_settings WHERE id = $1', [id]);
 
     const result = await db.query(
       'UPDATE tax_settings SET is_active = NOT is_active, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING *',
@@ -9429,6 +9611,14 @@ app.patch('/api/tax-settings/:id/toggle-active', async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'إعداد الضريبة غير موجود' });
     }
+
+    await writeTaxSettingsAudit({
+      taxId: Number(id),
+      action: 'toggle-active',
+      actor: req.user?.email || req.session?.user?.email || 'system',
+      beforeValue: before.rows[0] || null,
+      afterValue: result.rows[0]
+    });
 
     res.json({ success: true, taxSetting: result.rows[0] });
   } catch (error) {
@@ -11244,7 +11434,9 @@ app.get('/api/accepted-employees', async (req, res) => {
     const params = [];
     let idx = 1;
     let query = `
-      SELECT id, full_name, job_title, email, phone, hire_date, entity_id, created_at, updated_at
+      SELECT id, full_name, job_title, email, phone, hire_date, entity_id,
+             converted_employee_id, converted_at, conversion_note,
+             created_at, updated_at
       FROM accepted_employees
       WHERE 1=1
     `;
@@ -11340,6 +11532,181 @@ app.put('/api/accepted-employees/:id', async (req, res) => {
     }
 
     res.json(rows[0]);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Convert accepted candidate → central employees roster (no duplicate)
+app.post('/api/accepted-employees/:id/convert-to-employee', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const body = req.body || {};
+    const params = [id];
+    let selectSql = `SELECT * FROM accepted_employees WHERE id = $1`;
+    if (req.userEntity.type !== 'HQ') {
+      selectSql += ' AND entity_id = $2';
+      params.push(req.userEntity.id);
+    }
+    const found = await db.query(selectSql, params);
+    if (!found.rows[0]) {
+      return res.status(404).json({ error: 'المرشح المقبول غير موجود أو غير مسموح بتحويله' });
+    }
+    const row = found.rows[0];
+    if (row.converted_employee_id) {
+      return res.status(409).json({
+        error: 'تم تحويل هذا المرشح مسبقًا إلى السجل المركزي',
+        code: 'ALREADY_CONVERTED',
+        employee_number: row.converted_employee_id,
+        converted_at: row.converted_at
+      });
+    }
+
+    const fullName = String(row.full_name || '').trim();
+    if (!fullName) return res.status(400).json({ error: 'اسم المرشح مطلوب للتحويل' });
+
+    // Prefer existing employee by email or exact name+title to avoid duplicates
+    let existing = null;
+    if (row.email) {
+      const byEmail = await db.query(
+        `SELECT id, employee_number, full_name FROM employees
+         WHERE lower(btrim(email)) = lower(btrim($1)) LIMIT 1`,
+        [row.email]
+      );
+      existing = byEmail.rows[0] || null;
+    }
+    if (!existing) {
+      const byName = await db.query(
+        `SELECT id, employee_number, full_name FROM employees
+         WHERE lower(btrim(full_name)) = lower(btrim($1))
+           AND COALESCE(lower(btrim(position)),'') = lower(btrim($2))
+         LIMIT 1`,
+        [fullName, String(row.job_title || '').trim()]
+      );
+      existing = byName.rows[0] || null;
+    }
+
+    let employeeNumber = existing?.employee_number || null;
+    let employeeDbId = existing?.id || null;
+    let created = false;
+
+    if (!existing) {
+      const requestedNumber = String(body.employee_number || '').trim();
+      employeeNumber = requestedNumber || `HIRE-${String(row.id).padStart(5, '0')}`;
+      const clash = await db.query(
+        `SELECT id FROM employees WHERE employee_number = $1 LIMIT 1`,
+        [employeeNumber]
+      );
+      if (clash.rows[0]) {
+        employeeNumber = `HIRE-${row.id}-${Date.now().toString(36).toUpperCase()}`;
+      }
+      const insert = await db.query(
+        `INSERT INTO employees (
+           employee_number, full_name, email, phone, position, department,
+           assigned_entity_type, hire_date, employment_type, is_active
+         ) VALUES ($1,$2,$3,$4,$5,$6,'HQ',$7,'FULL_TIME',true)
+         RETURNING id, employee_number, full_name`,
+        [
+          employeeNumber,
+          fullName,
+          row.email || null,
+          row.phone || null,
+          row.job_title || null,
+          body.department || null,
+          row.hire_date || new Date().toISOString().slice(0, 10)
+        ]
+      );
+      employeeDbId = insert.rows[0].id;
+      employeeNumber = insert.rows[0].employee_number;
+      created = true;
+
+      // Ensure 360 profile shell exists (no unique constraint — check first)
+      try {
+        const prof = await db.query(
+          `SELECT id FROM hr_employee_profiles WHERE employee_id = $1 AND (entity_id = $2 OR entity_id IS NULL) LIMIT 1`,
+          [employeeNumber, row.entity_id || 'HQ001']
+        );
+        if (!prof.rows[0]) {
+          await db.query(
+            `INSERT INTO hr_employee_profiles (employee_id, name, title, department, status, hire_date, entity_id, entity_type)
+             VALUES ($1,$2,$3,$4,'نشط',$5,$6,'HQ')`,
+            [
+              employeeNumber,
+              fullName,
+              row.job_title || null,
+              body.department || null,
+              row.hire_date || null,
+              row.entity_id || 'HQ001'
+            ]
+          );
+        }
+      } catch (profileErr) {
+        console.warn('Profile shell create skipped:', profileErr.message);
+      }
+    }
+
+    const note = String(body.note || 'تحويل من مرشح مقبول إلى السجل المركزي').trim();
+    const updated = await db.query(
+      `UPDATE accepted_employees
+       SET converted_employee_id = $2,
+           converted_at = NOW(),
+           conversion_note = $3,
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [row.id, employeeNumber, note]
+    );
+
+    // Retain candidate photo when provided (base64) or already stored on the accepted row.
+    let photoAttached = false;
+    try {
+      let photoBuf = null;
+      let photoMime = 'image/png';
+      const b64 = String(body.photo_base64 || body.candidate_photo_base64 || '').trim();
+      if (b64) {
+        const cleaned = b64.replace(/^data:image\/\w+;base64,/, '');
+        photoBuf = Buffer.from(cleaned, 'base64');
+        photoMime = String(body.photo_mime || body.candidate_photo_mime || 'image/png').trim() || 'image/png';
+      } else if (row.candidate_photo_data) {
+        photoBuf = Buffer.isBuffer(row.candidate_photo_data)
+          ? row.candidate_photo_data
+          : Buffer.from(row.candidate_photo_data);
+        photoMime = row.candidate_photo_mime || 'image/png';
+      }
+      if (photoBuf && photoBuf.length > 32) {
+        const entityId = row.entity_id || 'HQ001';
+        await hrEmployeePhotoStorage.upsertEmployeePhotoAsset(db, {
+          entityId,
+          employeeId: employeeNumber,
+          mimeType: photoMime,
+          fileData: photoBuf
+        });
+        const persistentUrl = hrEmployeePhotoStorage.buildPersistentPhotoUrl(employeeNumber);
+        await db.query(
+          `UPDATE hr_employee_profiles
+           SET photo_url = $1, updated_at = NOW()
+           WHERE employee_id = $2 AND (entity_id = $3 OR entity_id IS NULL)`,
+          [persistentUrl, employeeNumber, entityId]
+        );
+        photoAttached = true;
+      }
+    } catch (photoErr) {
+      console.warn('Convert photo retention skipped:', photoErr.message);
+    }
+
+    res.json({
+      success: true,
+      created,
+      reused_existing: !created,
+      photo_attached: photoAttached,
+      employee_id: employeeDbId,
+      employee_number: employeeNumber,
+      accepted: updated.rows[0],
+      message: created
+        ? 'تم تحويل المرشح إلى موظف في السجل المركزي دون تكرار'
+        : 'الموظف موجود مسبقًا — رُبط المرشح بالسجل المركزي دون إنشاء سجل مكرر',
+      registry_url: `/hr/employee-360?employeeId=${encodeURIComponent(employeeNumber)}`
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -14434,6 +14801,11 @@ const assertEmployee360Access = async (req, requestedEmployeeId) => {
 
   if (!employeeId) {
     return { ok: false, status: 400, error: 'معرّف الموظف مطلوب' };
+  }
+
+  // Photos and 360 profiles must not be readable without an authenticated session.
+  if (!authUser?.id && !authUser?.role && !authUser?.email) {
+    return { ok: false, status: 401, error: 'يلزم تسجيل الدخول لعرض ملف الموظف أو صورته' };
   }
 
   if (hrPortalAccess.isEmployeePersona(persona)) {

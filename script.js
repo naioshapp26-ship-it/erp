@@ -340,6 +340,7 @@ const app = (() => {
         'records-archive-home': '/archive',
         'records-archive': '/archive',
         'smart-management': '/smart-management',
+        'naiosh-data-analysis': '/data-analysis',
         'incubators-platforms': '/incubators-platforms',
         'services-events-center': '/services-events-center',
         'operational-policies': '/operational-policies',
@@ -939,6 +940,12 @@ const app = (() => {
                 || isOfficeRouteAllowed('finance')
                 || isOfficeRouteAllowed('records-archive-home');
         }
+        // Intro page for NAIOSH data analysis — visible with dashboard / finance / HR access
+        if (route === 'naiosh-data-analysis') {
+            return isOfficeRouteAllowed('dashboard')
+                || isOfficeRouteAllowed('finance')
+                || isOfficeRouteAllowed('hr');
+        }
         // Unified portal: Branches / Nurseries / Platforms / E-Offices
         if (route === 'incubators-platforms') {
             return isOfficeRouteAllowed('branches-hub')
@@ -1173,7 +1180,7 @@ const app = (() => {
                       : `${entities.length} كيان متاح`;
                   };
 
-                  loadMoreBtn.addEventListener('click', () => {
+                  loadMoreBtn.addEventListener('click', async () => {
                     currentPage++;
                     renderPage(true);
                   });
@@ -1668,30 +1675,43 @@ const app = (() => {
             let authToken = getSessionAuthToken();
             let savedUser = localStorage.getItem('user') || sessionStorage.getItem('user');
 
-            if (!authToken || !savedUser) {
-                console.log('⚠️ لا يوجد توكن أو مستخدم محفوظ؛ إعادة توجيه لتسجيل الدخول');
+            if (!authToken) {
+                console.log('⚠️ لا يوجد توكن محفوظ؛ إعادة توجيه لتسجيل الدخول');
                 clearAuthSessionAndRedirect();
                 return;
             }
 
-            // محاولة استرجاع بيانات المستخدم
-            try {
-                const userData = JSON.parse(savedUser);
-                currentUser = normalizeCurrentUserData(userData, readStoredMenu());
-                resetScopedClientSeedData();
-                window.currentUserData = currentUser;
-                console.log('✅ تم استرجاع بيانات المستخدم:', currentUser);
-            } catch (e) {
-                console.error('❌ خطأ في استرجاع بيانات المستخدم:', e);
-                // مسح البيانات الفاسدة وإعادة التوجيه
-                clearAuthSessionAndRedirect();
-                return;
+            // Keep auth cookie in sync with storage so HTML route guard does not bounce.
+            syncAuthCookieForNavigation();
+
+            // محاولة استرجاع بيانات المستخدم — إن غابت مع وجود توكن نُكمّلها من /verify (منع حلقة dashboard↔login)
+            if (savedUser) {
+                try {
+                    const userData = JSON.parse(savedUser);
+                    currentUser = normalizeCurrentUserData(userData, readStoredMenu());
+                    resetScopedClientSeedData();
+                    window.currentUserData = currentUser;
+                    console.log('✅ تم استرجاع بيانات المستخدم:', currentUser);
+                } catch (e) {
+                    console.error('❌ خطأ في استرجاع بيانات المستخدم:', e);
+                    savedUser = null;
+                    currentUser = null;
+                }
             }
-            
-            // التحقق من صلاحية التوكن مع السيرفر (اختياري)
+
+            // التحقق من صلاحية التوكن مع السيرفر (ويُهَيْدر المستخدم إن لزم)
             try {
                 const verifiedUser = await syncCurrentSessionUser({ forceRedirectOnFailure: false });
-                if (!verifiedUser) {
+                if (verifiedUser) {
+                    currentUser = normalizeCurrentUserData(verifiedUser, readStoredMenu());
+                    resetScopedClientSeedData();
+                    window.currentUserData = currentUser;
+                    persistUserSnapshot(currentUser);
+                } else if (!currentUser) {
+                    console.log('❌ التوكن غير صالح ولا توجد بيانات مستخدم — إعادة توجيه');
+                    clearAuthSessionAndRedirect();
+                    return;
+                } else {
                     const tenantType = String(currentUser?.tenantType || currentUser?.tenant_type || '').trim().toUpperCase();
                     const canUseCachedTenantSession = getAppAuthContext().isTenant
                         && tenantType === 'TENANT'
@@ -1704,6 +1724,11 @@ const app = (() => {
                     console.warn('⚠️ تعذر التحقق من الجلسة؛ الاستمرار بالبيانات المحفوظة');
                 }
             } catch (verifyError) {
+                if (!currentUser) {
+                    console.warn('⚠️ تعذر التحقق من التوكن بلا مستخدم محفوظ:', verifyError);
+                    clearAuthSessionAndRedirect();
+                    return;
+                }
                 const tenantType = String(currentUser?.tenantType || currentUser?.tenant_type || '').trim().toUpperCase();
                 const canUseCachedTenantSession = getAppAuthContext().isTenant
                     && tenantType === 'TENANT'
@@ -1924,7 +1949,7 @@ const app = (() => {
         }
     };
 
-    window.addEventListener('click', (e) => {
+    window.addEventListener('click', async (e) => {
         const menu = document.getElementById('role-menu');
         const btn = document.querySelector('button[onclick*="toggleRoleMenu"]');
         if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target) && !btn.contains(e.target)) toggleRoleMenu();
@@ -2072,6 +2097,11 @@ const app = (() => {
         }
 
         if (route === 'smart-management') {
+            navigateToExternalRoute(route);
+            return;
+        }
+
+        if (route === 'naiosh-data-analysis') {
             navigateToExternalRoute(route);
             return;
         }
@@ -2593,7 +2623,7 @@ const app = (() => {
     const handleDownloadAppClick = async () => {
         const started = await triggerPwaInstall();
         if (!started) {
-            alert(getInstallInstructions());
+            window.ErpDialog.toast(getInstallInstructions());
         }
     };
 
@@ -2774,7 +2804,7 @@ const app = (() => {
         startPwaInstall = handleManualInstall;
         window.startPwaInstall = handleManualInstall;
 
-        document.addEventListener('click', (event) => {
+        document.addEventListener('click', async (event) => {
             const target = event.target.closest(inlineInstallSelector);
             if (!target) return;
             event.preventDefault();
@@ -2792,7 +2822,7 @@ const app = (() => {
                     await navigator.clipboard.writeText(window.location.href);
                     if (installFeedback) installFeedback.classList.remove('hidden');
                 } catch (error) {
-                    alert('تعذر نسخ الرابط تلقائيًا. انسخ الرابط يدويًا من شريط العنوان.');
+                    window.ErpDialog.toast('تعذر نسخ الرابط تلقائيًا. انسخ الرابط يدويًا من شريط العنوان.');
                 }
             });
         }
@@ -2849,6 +2879,7 @@ const app = (() => {
         const map = { 
             'dashboard': 'لوحة القيادة (Tenant Dashboard)',
             'smart-management': 'الإدارة الذكية 360',
+            'naiosh-data-analysis': 'نايوش لتحليل البيانات',
             'incubators-platforms': 'حاضنات و منصات اعمال',
             'governed-administrative-integration': 'التكامل الإداري المحكوم',
             'records-archive-home': 'نظام الأرشفة',
@@ -3200,9 +3231,9 @@ const app = (() => {
         const backdrop = document.getElementById('help-guide-backdrop');
         if (!button || !closeButton || !backdrop) return;
 
-        button.addEventListener('click', () => setHelpGuideOpen(true));
-        closeButton.addEventListener('click', () => setHelpGuideOpen(false));
-        backdrop.addEventListener('click', () => setHelpGuideOpen(false));
+        button.addEventListener('click', async () => setHelpGuideOpen(true));
+        closeButton.addEventListener('click', async () => setHelpGuideOpen(false));
+        backdrop.addEventListener('click', async () => setHelpGuideOpen(false));
         document.addEventListener('keydown', (event) => {
             if (event.key === 'Escape') setHelpGuideOpen(false);
         });
@@ -3893,6 +3924,12 @@ const app = (() => {
                     ].filter((sub) => !strategicDedupe.has(sub.id))
                 },
                 { id: 'smart-management', icon: 'fa-crown', label: 'الإدارة الذكية 360', show: isOfficeRouteAllowed('smart-management') },
+                {
+                    id: 'naiosh-data-analysis',
+                    icon: 'fa-chart-area',
+                    label: 'نايوش لتحليل البيانات',
+                    show: isOfficeRouteAllowed('naiosh-data-analysis') || isOfficeRouteAllowed('dashboard')
+                },
                 {
                     id: 'governed-administrative-integration',
                     icon: 'fa-diagram-project',
@@ -4779,10 +4816,10 @@ const app = (() => {
         loadRoute('invoices-enhanced');
     };
 
-    const reverseTransaction = (trxId) => {
+    const reverseTransaction = async (trxId) => {
         const originalTrx = db.transactions.find(t => t.id === trxId);
         if (!originalTrx) return;
-        if (confirm('هل أنت متأكد من إجراء قيد عكسي؟ سيتم خصم المبلغ من الرصيد.')) {
+        if (await window.ErpDialog.confirm('هل أنت متأكد من إجراء قيد عكسي؟ سيتم خصم المبلغ من الرصيد.')) {
             // 1. Create Reversal Transaction
             const revId = `REV-${Math.floor(1000 + Math.random() * 9000)}`;
             
@@ -6394,7 +6431,7 @@ const app = (() => {
         const amount = parseFloat(document.getElementById('trx-amount').value);
 
         if (!desc || !amount) {
-            alert('يرجى تعبئة جميع الحقول');
+            window.ErpDialog.toast('يرجى تعبئة جميع الحقول');
             return;
         }
 
@@ -6425,7 +6462,7 @@ const app = (() => {
     window.viewTransactionDetails = function(trxId) {
         const transaction = db.ledger.find(t => t.trxId === trxId);
         if (!transaction) {
-            alert('لم يتم العثور على المعاملة');
+            window.ErpDialog.toast('لم يتم العثور على المعاملة');
             return;
         }
 
@@ -6494,8 +6531,8 @@ const app = (() => {
     };
 
     // Delete transaction from ledger
-    window.deleteTransaction = function(trxId) {
-        if (!confirm('هل أنت متأكد من حذف هذه المعاملة المالية؟')) {
+    window.deleteTransaction = async function(trxId) {
+        if (!await window.ErpDialog.confirm('هل أنت متأكد من حذف هذه المعاملة المالية؟')) {
             return;
         }
 
@@ -6515,7 +6552,7 @@ const app = (() => {
     window.viewInvoiceDetails = function(invoiceId) {
         const invoice = db.invoices.find(inv => inv.id === invoiceId);
         if (!invoice) {
-            alert('لم يتم العثور على الفاتورة');
+            window.ErpDialog.toast('لم يتم العثور على الفاتورة');
             return;
         }
 
@@ -6615,7 +6652,7 @@ const app = (() => {
     window.printInvoice = function(invoiceId) {
         const invoice = db.invoices.find(inv => inv.id === invoiceId);
         if (!invoice) {
-            alert('لم يتم العثور على الفاتورة');
+            window.ErpDialog.toast('لم يتم العثور على الفاتورة');
             return;
         }
 
@@ -6975,7 +7012,7 @@ const app = (() => {
     };
 
     // Delete Invoice Function - يحذف الفاتورة ويعيد تصيير الجدول فقط دون الانتقال من الصفحة
-    window.deleteInvoice = function(invoiceId) {
+    window.deleteInvoice = async function(invoiceId) {
         const invoice = db.invoices.find(inv => inv.id === invoiceId);
         if (!invoice) {
             showToast('لم يتم العثور على الفاتورة', 'error');
@@ -6983,7 +7020,7 @@ const app = (() => {
         }
 
         // Confirm deletion
-        if (!confirm(`هل أنت متأكد من حذف الفاتورة ${invoiceId}؟\n\nهذا الإجراء لا يمكن التراجع عنه.`)) {
+        if (!await window.ErpDialog.confirm(`هل أنت متأكد من حذف الفاتورة ${invoiceId}؟\n\nهذا الإجراء لا يمكن التراجع عنه.`)) {
             return;
         }
 
@@ -7363,7 +7400,7 @@ const app = (() => {
     };
 
     window.deleteRequest = async function(requestId) {
-        if (!confirm('هل أنت متأكد من حذف هذا الطلب؟')) return;
+        if (!await window.ErpDialog.confirm('هل أنت متأكد من حذف هذا الطلب؟')) return;
 
         try {
             await window.fetchAPI(`/employee-requests/${requestId}`, {
@@ -7472,8 +7509,8 @@ const app = (() => {
         // يمكن إضافة modal أو صفحة منفصلة لإدارة الكيان
     };
 
-    window.suspendEntity = function(entityId) {
-        if (!confirm('هل أنت متأكد من إيقاف هذا الكيان مؤقتاً؟')) return;
+    window.suspendEntity = async function(entityId) {
+        if (!await window.ErpDialog.confirm('هل أنت متأكد من إيقاف هذا الكيان مؤقتاً؟')) return;
         
         fetch(`/api/entities/${entityId}`, {
             method: 'PUT',
@@ -7620,7 +7657,7 @@ const app = (() => {
     };
 
     // Close dropdowns when clicking outside
-    document.addEventListener('click', function(event) {
+    document.addEventListener('click', async function(event) {
         const isDropdownButton = event.target.closest('[onclick*="toggleDropdown"]');
         const isDropdownMenu = event.target.closest('[id^="dropdown-menu-"]');
         
@@ -7641,8 +7678,8 @@ const app = (() => {
         }
     };
 
-    window.deleteEntityPermanent = function(entityId) {
-        if (!confirm('⚠️ تحذير: هل أنت متأكد من الحذف النهائي؟\n\nهذا الإجراء لا يمكن التراجع عنه وسيتم حذف جميع البيانات المرتبطة.')) return;
+    window.deleteEntityPermanent = async function(entityId) {
+        if (!await window.ErpDialog.confirm('⚠️ تحذير: هل أنت متأكد من الحذف النهائي؟\n\nهذا الإجراء لا يمكن التراجع عنه وسيتم حذف جميع البيانات المرتبطة.')) return;
         
         fetch(`/api/entities/${entityId}`, {
             method: 'DELETE',
@@ -10263,7 +10300,7 @@ const app = (() => {
     };
 
     const deleteFacilitiesContract = async (contractId) => {
-        if (!confirm('هل أنت متأكد من حذف العقد؟')) return;
+        if (!await window.ErpDialog.confirm('هل أنت متأكد من حذف العقد؟')) return;
         try {
             await fetchAPI(`/api/facilities/contracts/${contractId}`, { method: 'DELETE' });
             showToast('✅ تم حذف العقد بنجاح', 'success');
@@ -10396,7 +10433,7 @@ const app = (() => {
 
         const submitBtn = document.getElementById('facilities-modal-submit');
         if (submitBtn) {
-            submitBtn.onclick = () => {
+            submitBtn.onclick = async () => {
                 const payload = fields.reduce((acc, field) => {
                     acc[field.id] = document.getElementById(field.id)?.value || '';
                     return acc;
@@ -10586,7 +10623,7 @@ const app = (() => {
 
         const submitBtn = document.getElementById('supplychain-modal-submit');
         if (submitBtn) {
-            submitBtn.onclick = () => {
+            submitBtn.onclick = async () => {
                 const payload = fields.reduce((acc, field) => {
                     acc[field.id] = document.getElementById(field.id)?.value || '';
                     return acc;
@@ -10711,7 +10748,7 @@ const app = (() => {
 
         const submitBtn = document.getElementById('quality-policy-modal-submit');
         if (submitBtn) {
-            submitBtn.onclick = () => {
+            submitBtn.onclick = async () => {
                 const payload = fields.reduce((acc, field) => {
                     acc[field.id] = document.getElementById(field.id)?.value || '';
                     return acc;
@@ -18737,6 +18774,7 @@ const app = (() => {
                 dashboard: 'الرئيسية',
                 'strategic-management': 'الإدارة الاستراتيجية',
                 'smart-management': 'الإدارة الذكية 360',
+            'naiosh-data-analysis': 'نايوش لتحليل البيانات',
                 'governed-administrative-integration': 'التكامل الإداري المحكوم',
                 'incubators-platforms': 'حاضنات و منصات اعمال',
                 'education-training-incubators': 'التعليم والتدريب',
@@ -18796,7 +18834,7 @@ const app = (() => {
                 });
             };
             mount.querySelectorAll('[data-up]').forEach((btn) => {
-                btn.addEventListener('click', () => {
+                btn.addEventListener('click', async () => {
                     const state = readState();
                     const id = btn.getAttribute('data-up');
                     const i = state.orderIds.indexOf(id);
@@ -18806,7 +18844,7 @@ const app = (() => {
                 });
             });
             mount.querySelectorAll('[data-down]').forEach((btn) => {
-                btn.addEventListener('click', () => {
+                btn.addEventListener('click', async () => {
                     const state = readState();
                     const id = btn.getAttribute('data-down');
                     const i = state.orderIds.indexOf(id);
@@ -20268,7 +20306,7 @@ const app = (() => {
     const deleteRecordsMasterRegister = async (recordId) => {
         const record = recordsMasterRegisterData.find(item => String(item.id) === String(recordId));
         if (!record) return;
-        const ok = confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
+        const ok = await window.ErpDialog.confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
         if (!ok) return;
         try {
             await fetchAPI(`/records/master-register/${recordId}`, { method: 'DELETE' });
@@ -20707,7 +20745,7 @@ const app = (() => {
     const deleteRecordsStudents = async (recordId) => {
         const record = recordsStudentsData.find(item => String(item.id) === String(recordId));
         if (!record) return;
-        const ok = confirm(`هل تريد حذف سجل الطالب ${record.studentNumber}؟`);
+        const ok = await window.ErpDialog.confirm(`هل تريد حذف سجل الطالب ${record.studentNumber}؟`);
         if (!ok) return;
         try {
             await fetchAPI(`/records/students-affairs/${recordId}`, { method: 'DELETE' });
@@ -21106,10 +21144,10 @@ const app = (() => {
         showToast(`تم فتح تعديل المستند: ${record.docNumber} (محاكاة)`, 'info');
     };
 
-    const deleteRecordsFinancialCollection = (recordId) => {
+    const deleteRecordsFinancialCollection = async (recordId) => {
         const record = recordsFinancialCollectionData.find(item => item.id === recordId);
         if (!record) return;
-        const ok = confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
+        const ok = await window.ErpDialog.confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
         if (!ok) return;
         showToast('تم حذف المستند (محاكاة)', 'success');
     };
@@ -21501,10 +21539,10 @@ const app = (() => {
         showToast(`تم فتح تعديل المستند: ${record.docNumber} (محاكاة)`, 'info');
     };
 
-    const deleteRecordsFinancialAffairs = (recordId) => {
+    const deleteRecordsFinancialAffairs = async (recordId) => {
         const record = recordsFinancialAffairsData.find(item => item.id === recordId);
         if (!record) return;
-        const ok = confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
+        const ok = await window.ErpDialog.confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
         if (!ok) return;
         showToast('تم حذف المستند (محاكاة)', 'success');
     };
@@ -22055,10 +22093,10 @@ const app = (() => {
         openRecordsAcademicAdminForm('تعديل', record);
     };
 
-    const deleteRecordsAcademicAdmin = (recordId) => {
+    const deleteRecordsAcademicAdmin = async (recordId) => {
         const record = recordsAcademicAdminData.find(item => item.id === recordId);
         if (!record) return;
-        const ok = confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
+        const ok = await window.ErpDialog.confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
         if (!ok) return;
         showToast('تم حذف المستند (محاكاة)', 'success');
     };
@@ -22450,10 +22488,10 @@ const app = (() => {
         showToast(`تم فتح تعديل المستند: ${record.docNumber} (محاكاة)`, 'info');
     };
 
-    const deleteRecordsQuality = (recordId) => {
+    const deleteRecordsQuality = async (recordId) => {
         const record = recordsQualityData.find(item => item.id === recordId);
         if (!record) return;
-        const ok = confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
+        const ok = await window.ErpDialog.confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
         if (!ok) return;
         showToast('تم حذف المستند (محاكاة)', 'success');
     };
@@ -22845,10 +22883,10 @@ const app = (() => {
         showToast(`تم فتح تعديل المستند: ${record.docNumber} (محاكاة)`, 'info');
     };
 
-    const deleteRecordsExecutive = (recordId) => {
+    const deleteRecordsExecutive = async (recordId) => {
         const record = recordsExecutiveData.find(item => item.id === recordId);
         if (!record) return;
-        const ok = confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
+        const ok = await window.ErpDialog.confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
         if (!ok) return;
         showToast('تم حذف المستند (محاكاة)', 'success');
     };
@@ -23240,10 +23278,10 @@ const app = (() => {
         showToast(`تم فتح تعديل المستند: ${record.docNumber} (محاكاة)`, 'info');
     };
 
-    const deleteRecordsFacilities = (recordId) => {
+    const deleteRecordsFacilities = async (recordId) => {
         const record = recordsFacilitiesData.find(item => item.id === recordId);
         if (!record) return;
-        const ok = confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
+        const ok = await window.ErpDialog.confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
         if (!ok) return;
         showToast('تم حذف المستند (محاكاة)', 'success');
     };
@@ -23645,10 +23683,10 @@ const app = (() => {
         showToast(`تم فتح تعديل المستند: ${record.docNumber} (محاكاة)`, 'info');
     };
 
-    const deleteRecordsConfidential = (recordId) => {
+    const deleteRecordsConfidential = async (recordId) => {
         const record = recordsConfidentialData.find(item => item.id === recordId);
         if (!record) return;
-        const ok = confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
+        const ok = await window.ErpDialog.confirm(`هل تريد حذف المستند ${record.docNumber}؟`);
         if (!ok) return;
         showToast('تم حذف المستند (محاكاة)', 'success');
     };
@@ -25917,14 +25955,39 @@ const app = (() => {
                 cards: GAI_FINANCE_GOVERNANCE_CARDS,
                 ready: true
             })}
-            ${renderGaiSectionShell({
-                id: 'gai-hr-governance',
-                title: 'حوكمة الموارد البشرية',
-                icon: 'fa-user-shield',
-                description: 'مداخل صفحات الموارد البشرية المنقولة من القائمة الرئيسية (دون تكرار أدوات الأرشيف المشتركة).',
-                cards: GAI_HR_GOVERNANCE_CARDS,
-                ready: true
-            })}
+            <section id="gai-hr-governance" class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden" aria-labelledby="gai-hr-governance-title">
+                <div class="px-5 py-4 border-b border-slate-100 bg-gradient-to-l from-rose-50 to-white flex items-start gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-red-50 text-red-700 flex items-center justify-center shrink-0">
+                        <i class="fas fa-user-shield text-lg"></i>
+                    </div>
+                    <div class="text-right flex-1 min-w-0">
+                        <h3 id="gai-hr-governance-title" class="text-xl font-extrabold text-slate-800">حوكمة الموارد البشرية</h3>
+                        <p class="text-sm text-slate-500 mt-1 leading-relaxed">
+                            نُقلت جميع صفحات هذا القسم إلى المركز الموحد <strong>الموارد البشرية 360</strong>
+                            مع الإبقاء على كل المسارات والصلاحيات والبيانات. لا يوجد قسم مكرر هنا.
+                        </p>
+                    </div>
+                </div>
+                <div class="p-5 space-y-4">
+                    <a href="${resolveTenantAwarePath('/hr')}" class="w-full bg-red-600 hover:bg-red-700 text-white px-6 py-4 rounded-xl font-extrabold shadow-sm transition flex items-center gap-4 border border-red-700">
+                        <i class="fas fa-people-group text-xl w-8 text-center"></i>
+                        <span class="flex-1 text-right">فتح الموارد البشرية 360</span>
+                        <i class="fas fa-arrow-left"></i>
+                    </a>
+                    <p class="text-xs text-slate-500 leading-relaxed">
+                        الجرد المرجعي (${GAI_HR_GOVERNANCE_CARDS.length} صفحة) ما زال محفوظًا في النظام ويظهر داخل مجموعات الموارد البشرية 360.
+                        الروابط القديمة مثل <code class="text-rose-700">/hr/employees</code> وبقية مسارات الحوكمة تعمل كما هي.
+                    </p>
+                    <details class="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-3">
+                        <summary class="cursor-pointer font-bold text-slate-700 text-sm">عرض قائمة المسارات المرجعية (للمراجعة)</summary>
+                        <ul class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2 text-sm text-slate-600">
+                            ${GAI_HR_GOVERNANCE_CARDS.map((c) => `
+                                <li><a class="text-red-700 hover:underline font-bold" href="${resolveTenantAwarePath(c.href)}">${c.label}</a>
+                                <span class="text-slate-400 text-xs"> — ${c.href}</span></li>`).join('')}
+                        </ul>
+                    </details>
+                </div>
+            </section>
         </div>`;
 
     const renderPlaceholder = (msg = 'لا تملك صلاحية الوصول') => `
@@ -25979,7 +26042,7 @@ const app = (() => {
     };
 
     const deleteLink = async (officeId, platformId, officeName, platformName) => {
-        const confirm = window.confirm(`هل أنت متأكد من حذف الربط بين:\n\n💼 ${officeName}\n↕️\n🖥️ ${platformName}\n\n⚠️ لا يمكن التراجع عن هذا الإجراء!`);
+        const confirm = await window.ErpDialog.confirm(`هل أنت متأكد من حذف الربط بين:\n\n💼 ${officeName}\n↕️\n🖥️ ${platformName}\n\n⚠️ لا يمكن التراجع عن هذا الإجراء!`);
         
         if (!confirm) return;
 
@@ -26742,7 +26805,7 @@ const app = (() => {
             </div>
         `;
         document.body.appendChild(modal);
-        modal.querySelector('#employee-menu-form')?.addEventListener('submit', (e) => {
+        modal.querySelector('#employee-menu-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
             const formData = new FormData(e.target);
             const payload = Object.fromEntries(formData.entries());
@@ -28166,7 +28229,7 @@ const app = (() => {
         startPwaInstall: async () => {
             const started = await triggerPwaInstall();
             if (!started) {
-                alert(getInstallInstructions());
+                window.ErpDialog.toast(getInstallInstructions());
             }
         }
     };
@@ -28365,7 +28428,7 @@ window._hrTasksSubmitCreate = function() {
     const priority = document.getElementById('_htPriority')?.value || 'متوسطة';
     const status = document.getElementById('_htStatus')?.value || 'جديدة';
     const dueDate = document.getElementById('_htDue')?.value || '';
-    if (!title) { alert('يرجى إدخال اسم المهمة'); return; }
+    if (!title) { window.ErpDialog.toast('يرجى إدخال اسم المهمة'); return; }
     const id = window._hrTasksState.nextId++;
     window._hrTasksState.tasks.push({ id, title, description: desc, assignee, priority, status, dueDate, createdAt: new Date().toLocaleDateString('ar-SA') });
     window._hrTasksState.history[id] = [`تم إنشاء المهمة - ${new Date().toLocaleString('ar-SA')}`];
@@ -28446,7 +28509,7 @@ window._hrTasksSubmitEdit = function(id) {
     const task = window._hrTasksState.tasks.find(t => t.id === id);
     if (!task) return;
     const title = (document.getElementById('_htTitle')?.value || '').trim();
-    if (!title) { alert('يرجى إدخال اسم المهمة'); return; }
+    if (!title) { window.ErpDialog.toast('يرجى إدخال اسم المهمة'); return; }
     const oldStatus = task.status;
     task.title = title;
     task.description = (document.getElementById('_htDesc')?.value || '').trim();
@@ -28708,7 +28771,7 @@ window.submitCreateTask = async function() {
 
   // Validation
   if (!formData.title || !formData.assignee || !formData.priority || !formData.status || !formData.type || !formData.dueDate) {
-    alert('❌ يرجى ملء جميع الحقول المطلوبة');
+    window.ErpDialog.toast('❌ يرجى ملء جميع الحقول المطلوبة');
     return;
   }
 
@@ -28737,13 +28800,13 @@ window.submitCreateTask = async function() {
     
     // Close modal and show success
     window.closeCreateTaskModal();
-    alert(`✅ تم إنشاء المهمة "${formData.title}" بنجاح!`);
+    window.ErpDialog.toast(`✅ تم إنشاء المهمة "${formData.title}" بنجاح!`);
     
     // Refresh the tasks page to show the new task
     app.loadRoute('tasks');
   } catch (error) {
     console.error('Error creating task:', error);
-    alert(`❌ خطأ: ${error.message}`);
+    window.ErpDialog.toast(`❌ خطأ: ${error.message}`);
   }
 };
 
@@ -28761,7 +28824,7 @@ window.viewTaskDetails = function(taskId) {
     const task = db.tasks.find(t => t.id === taskId);
     
     if (!task) {
-      alert('❌ لم يتم العثور على المهمة');
+      window.ErpDialog.toast('❌ لم يتم العثور على المهمة');
       return;
     }
     
@@ -28859,7 +28922,7 @@ window.viewTaskDetails = function(taskId) {
     }
   } catch (error) {
     console.error('Error viewing task:', error);
-    alert('❌ خطأ في عرض تفاصيل المهمة');
+    window.ErpDialog.toast('❌ خطأ في عرض تفاصيل المهمة');
   }
 };
 
@@ -28875,7 +28938,7 @@ window.closeViewTaskModal = function() {
 // Edit task from view modal
 window.editTaskFromView = function() {
   if (!currentViewedTaskId) {
-    alert('❌ لم يتم تحديد مهمة للتعديل');
+    window.ErpDialog.toast('❌ لم يتم تحديد مهمة للتعديل');
     return;
   }
   
@@ -28884,7 +28947,7 @@ window.editTaskFromView = function() {
     const task = db.tasks.find(t => t.id === currentViewedTaskId);
     
     if (!task) {
-      alert('❌ لم يتم العثور على المهمة');
+      window.ErpDialog.toast('❌ لم يتم العثور على المهمة');
       return;
     }
     
@@ -28916,7 +28979,7 @@ window.editTaskFromView = function() {
     window.openCreateTaskModal();
   } catch (error) {
     console.error('Error editing task:', error);
-    alert('❌ خطأ في تحرير المهمة');
+    window.ErpDialog.toast('❌ خطأ في تحرير المهمة');
   }
 };
 
@@ -28933,7 +28996,7 @@ window.submitEditTask = async function(taskId) {
 
   // Validation
   if (!formData.title || !formData.priority || !formData.status || !formData.type || !formData.dueDate) {
-    alert('❌ يرجى ملء جميع الحقول المطلوبة');
+    window.ErpDialog.toast('❌ يرجى ملء جميع الحقول المطلوبة');
     return;
   }
 
@@ -28942,7 +29005,7 @@ window.submitEditTask = async function(taskId) {
     const taskIndex = db.tasks.findIndex(t => t.id === taskId);
     
     if (taskIndex === -1) {
-      alert('❌ لم يتم العثور على المهمة');
+      window.ErpDialog.toast('❌ لم يتم العثور على المهمة');
       return;
     }
     
@@ -28974,20 +29037,20 @@ window.submitEditTask = async function(taskId) {
       submitBtn.setAttribute('onclick', 'window.submitCreateTask()');
     }
     
-    alert(`✅ تم تحديث المهمة "${formData.title}" بنجاح!`);
+    window.ErpDialog.toast(`✅ تم تحديث المهمة "${formData.title}" بنجاح!`);
     
     // Refresh tasks page
     app.loadRoute('tasks');
   } catch (error) {
     console.error('Error updating task:', error);
-    alert(`❌ خطأ: ${error.message}`);
+    window.ErpDialog.toast(`❌ خطأ: ${error.message}`);
   }
 };
 
 // Delete task from view modal
-window.deleteTaskFromView = function() {
+window.deleteTaskFromView = async function() {
   if (!currentViewedTaskId) {
-    alert('❌ لم يتم تحديد مهمة للحذف');
+    window.ErpDialog.toast('❌ لم يتم تحديد مهمة للحذف');
     return;
   }
   
@@ -28996,12 +29059,12 @@ window.deleteTaskFromView = function() {
     const task = db.tasks.find(t => t.id === currentViewedTaskId);
     
     if (!task) {
-      alert('❌ لم يتم العثور على المهمة');
+      window.ErpDialog.toast('❌ لم يتم العثور على المهمة');
       return;
     }
     
     // Confirm deletion
-    if (!confirm(`هل أنت متأكد من حذف المهمة "${task.title}"؟\n\nهذا الإجراء لا يمكن التراجع عنه.`)) {
+    if (!await window.ErpDialog.confirm(`هل أنت متأكد من حذف المهمة "${task.title}"؟\n\nهذا الإجراء لا يمكن التراجع عنه.`)) {
       return;
     }
     
@@ -29015,13 +29078,13 @@ window.deleteTaskFromView = function() {
     // Close modal
     window.closeViewTaskModal();
     
-    alert('✅ تم حذف المهمة بنجاح!');
+    window.ErpDialog.toast('✅ تم حذف المهمة بنجاح!');
     
     // Refresh tasks page
     app.loadRoute('tasks');
   } catch (error) {
     console.error('Error deleting task:', error);
-    alert('❌ خطأ في حذف المهمة');
+    window.ErpDialog.toast('❌ خطأ في حذف المهمة');
   }
 };
 
@@ -29856,10 +29919,10 @@ window.openAddProgramModal = function() {
       });
       
       window.closeIncubatorModal();
-      alert('✅ تم إضافة البرنامج بنجاح!');
+      window.ErpDialog.toast('✅ تم إضافة البرنامج بنجاح!');
       window.switchIncubatorTab('programs');
     } catch (error) {
-      alert('❌ حدث خطأ: ' + error.message);
+      window.ErpDialog.toast('❌ حدث خطأ: ' + error.message);
     }
   });
 };
@@ -29964,10 +30027,10 @@ window.openAddBeneficiaryModal = function() {
       });
       
       window.closeIncubatorModal();
-      alert('✅ تم إضافة المستفيد بنجاح!');
+      window.ErpDialog.toast('✅ تم إضافة المستفيد بنجاح!');
       window.switchIncubatorTab('beneficiaries');
     } catch (error) {
-      alert('❌ حدث خطأ: ' + error.message);
+      window.ErpDialog.toast('❌ حدث خطأ: ' + error.message);
     }
   });
 };
@@ -30075,7 +30138,7 @@ window.openAddSessionModal = async function() {
     
     // Validate program selection
     if (!program_id) {
-      alert('⚠️ يجب اختيار البرنامج التدريبي');
+      window.ErpDialog.toast('⚠️ يجب اختيار البرنامج التدريبي');
       return;
     }
     
@@ -30084,7 +30147,7 @@ window.openAddSessionModal = async function() {
     const end_date = formData.get('end_date');
     
     if (!start_date || !end_date) {
-      alert('⚠️ يجب إدخال تاريخ البدء والانتهاء');
+      window.ErpDialog.toast('⚠️ يجب إدخال تاريخ البدء والانتهاء');
       return;
     }
     
@@ -30093,12 +30156,12 @@ window.openAddSessionModal = async function() {
     const endDateObj = new Date(end_date);
     
     if (isNaN(startDateObj.getTime()) || isNaN(endDateObj.getTime())) {
-      alert('⚠️ صيغة التاريخ غير صحيحة');
+      window.ErpDialog.toast('⚠️ صيغة التاريخ غير صحيحة');
       return;
     }
     
     if (endDateObj < startDateObj) {
-      alert('⚠️ تاريخ الانتهاء يجب أن يكون بعد تاريخ البدء');
+      window.ErpDialog.toast('⚠️ تاريخ الانتهاء يجب أن يكون بعد تاريخ البدء');
       return;
     }
     
@@ -30126,11 +30189,11 @@ window.openAddSessionModal = async function() {
       });
       
       window.closeIncubatorModal();
-      alert('✅ تم إضافة الدفعة بنجاح!');
+      window.ErpDialog.toast('✅ تم إضافة الدفعة بنجاح!');
       window.switchIncubatorTab('sessions');
     } catch (error) {
       console.error('Error adding session:', error);
-      alert('❌ حدث خطأ: ' + error.message);
+      window.ErpDialog.toast('❌ حدث خطأ: ' + error.message);
     }
   });
 };
@@ -30164,7 +30227,7 @@ window.viewSessionDetails = async function(sessionId) {
     const session = sessions.find(s => s.id === sessionId);
     
     if (!session) {
-      alert('❌ لم يتم العثور على الدفعة');
+      window.ErpDialog.toast('❌ لم يتم العثور على الدفعة');
       return;
     }
     
@@ -30255,7 +30318,7 @@ window.viewSessionDetails = async function(sessionId) {
     document.body.appendChild(modal);
   } catch (error) {
     console.error('Error viewing session:', error);
-    alert('❌ حدث خطأ في عرض تفاصيل الدفعة');
+    window.ErpDialog.toast('❌ حدث خطأ في عرض تفاصيل الدفعة');
   }
 };
 
@@ -30266,7 +30329,7 @@ window.editSession = async function(sessionId) {
     const session = sessions.find(s => s.id === sessionId);
     
     if (!session) {
-      alert('❌ لم يتم العثور على الدفعة');
+      window.ErpDialog.toast('❌ لم يتم العثور على الدفعة');
       return;
     }
     
@@ -30379,16 +30442,16 @@ window.editSession = async function(sessionId) {
         });
         
         window.closeIncubatorModal();
-        alert('✅ تم تحديث الدفعة بنجاح!');
+        window.ErpDialog.toast('✅ تم تحديث الدفعة بنجاح!');
         window.switchIncubatorTab('sessions');
       } catch (error) {
         console.error('Error updating session:', error);
-        alert('❌ حدث خطأ: ' + error.message);
+        window.ErpDialog.toast('❌ حدث خطأ: ' + error.message);
       }
     });
   } catch (error) {
     console.error('Error editing session:', error);
-    alert('❌ حدث خطأ في تحميل بيانات الدفعة');
+    window.ErpDialog.toast('❌ حدث خطأ في تحميل بيانات الدفعة');
   }
 };
 
@@ -30406,7 +30469,7 @@ window.manageEnrollments = async function(sessionId, sessionName) {
     
     const session = sessions.find(s => s.id === sessionId);
     if (!session) {
-      alert('❌ لم يتم العثور على الدفعة');
+      window.ErpDialog.toast('❌ لم يتم العثور على الدفعة');
       return;
     }
     
@@ -30533,7 +30596,7 @@ window.manageEnrollments = async function(sessionId, sessionName) {
     document.body.appendChild(modal);
   } catch (error) {
     console.error('Error managing enrollments:', error);
-    alert('❌ حدث خطأ في تحميل بيانات المتدربين: ' + error.message);
+    window.ErpDialog.toast('❌ حدث خطأ في تحميل بيانات المتدربين: ' + error.message);
   }
 };
 
@@ -30543,7 +30606,7 @@ window.addEnrollment = async function(sessionId, sessionName) {
   const beneficiaryId = select.value;
   
   if (!beneficiaryId) {
-    alert('⚠️ يرجى اختيار المستفيد');
+    window.ErpDialog.toast('⚠️ يرجى اختيار المستفيد');
     return;
   }
   
@@ -30558,18 +30621,18 @@ window.addEnrollment = async function(sessionId, sessionName) {
       })
     });
     
-    alert('✅ تم تسجيل المتدرب بنجاح!');
+    window.ErpDialog.toast('✅ تم تسجيل المتدرب بنجاح!');
     window.closeIncubatorModal();
     window.manageEnrollments(sessionId, sessionName);
   } catch (error) {
     console.error('Error adding enrollment:', error);
-    alert('❌ حدث خطأ: ' + error.message);
+    window.ErpDialog.toast('❌ حدث خطأ: ' + error.message);
   }
 };
 
 // Remove Enrollment
 window.removeEnrollment = async function(enrollmentId, sessionId, sessionName) {
-  if (!confirm('هل أنت متأكد من حذف هذا المتدرب من الدفعة؟')) {
+  if (!await window.ErpDialog.confirm('هل أنت متأكد من حذف هذا المتدرب من الدفعة؟')) {
     return;
   }
   
@@ -30578,12 +30641,12 @@ window.removeEnrollment = async function(enrollmentId, sessionId, sessionName) {
       method: 'DELETE'
     });
     
-    alert('✅ تم حذف المتدرب بنجاح!');
+    window.ErpDialog.toast('✅ تم حذف المتدرب بنجاح!');
     window.closeIncubatorModal();
     window.manageEnrollments(sessionId, sessionName);
   } catch (error) {
     console.error('Error removing enrollment:', error);
-    alert('❌ حدث خطأ: ' + error.message);
+    window.ErpDialog.toast('❌ حدث خطأ: ' + error.message);
   }
 };
 
@@ -30598,7 +30661,7 @@ window.viewCertificateDetails = async function(certificateId) {
     const cert = certificates.find(c => c.id === certificateId);
     
     if (!cert) {
-      alert('❌ لم يتم العثور على الشهادة');
+      window.ErpDialog.toast('❌ لم يتم العثور على الشهادة');
       return;
     }
     
@@ -30677,7 +30740,7 @@ window.viewCertificateDetails = async function(certificateId) {
               <div class="flex gap-2">
                 <input type="text" readonly value="${cert.verification_url || 'https://nayosh.sa/verify/' + cert.certificate_number}" 
                        class="flex-1 bg-gray-50 border rounded px-3 py-2 text-sm" id="verify-url">
-                <button onclick="navigator.clipboard.writeText(document.getElementById('verify-url').value); alert('تم نسخ الرابط')" 
+                <button onclick="navigator.clipboard.writeText(document.getElementById('verify-url').value); window.ErpDialog.toast('تم نسخ الرابط')" 
                         class="bg-purple-600 text-white px-4 py-2 rounded hover:bg-purple-700">
                   <i class="fas fa-copy"></i>
                 </button>
@@ -30716,7 +30779,7 @@ window.viewCertificateDetails = async function(certificateId) {
     document.body.appendChild(modal);
   } catch (error) {
     console.error('Error viewing certificate:', error);
-    alert('❌ حدث خطأ في عرض الشهادة');
+    window.ErpDialog.toast('❌ حدث خطأ في عرض الشهادة');
   }
 };
 
@@ -30728,7 +30791,7 @@ window.printCertificate = async function(certificateId) {
     const cert = response[0];
     
     if (!cert) {
-      alert('❌ لم يتم العثور على الشهادة');
+      window.ErpDialog.toast('❌ لم يتم العثور على الشهادة');
       return;
     }
     
@@ -31038,7 +31101,7 @@ window.printCertificate = async function(certificateId) {
     
   } catch (error) {
     console.error('Error printing certificate:', error);
-    alert('❌ حدث خطأ في طباعة الشهادة');
+    window.ErpDialog.toast('❌ حدث خطأ في طباعة الشهادة');
   }
 };
 
@@ -31053,7 +31116,7 @@ window.viewProgramDetails = async function(programId) {
     const program = programs.find(p => p.id === programId);
     
     if (!program) {
-      alert('❌ لم يتم العثور على البرنامج');
+      window.ErpDialog.toast('❌ لم يتم العثور على البرنامج');
       return;
     }
     
@@ -31132,7 +31195,7 @@ window.viewProgramDetails = async function(programId) {
     document.body.appendChild(modal);
   } catch (error) {
     console.error('Error viewing program:', error);
-    alert('❌ حدث خطأ في عرض تفاصيل البرنامج');
+    window.ErpDialog.toast('❌ حدث خطأ في عرض تفاصيل البرنامج');
   }
 };
 
@@ -31143,7 +31206,7 @@ window.editProgram = async function(programId) {
     const program = programs.find(p => p.id === programId);
     
     if (!program) {
-      alert('❌ لم يتم العثور على البرنامج');
+      window.ErpDialog.toast('❌ لم يتم العثور على البرنامج');
       return;
     }
     
@@ -31255,16 +31318,16 @@ window.editProgram = async function(programId) {
         });
         
         window.closeIncubatorModal();
-        alert('✅ تم تحديث البرنامج بنجاح!');
+        window.ErpDialog.toast('✅ تم تحديث البرنامج بنجاح!');
         window.switchIncubatorTab('programs');
       } catch (error) {
         console.error('Error updating program:', error);
-        alert('❌ حدث خطأ: ' + error.message);
+        window.ErpDialog.toast('❌ حدث خطأ: ' + error.message);
       }
     });
   } catch (error) {
     console.error('Error editing program:', error);
-    alert('❌ حدث خطأ في تحميل بيانات البرنامج');
+    window.ErpDialog.toast('❌ حدث خطأ في تحميل بيانات البرنامج');
   }
 };
 
@@ -31279,7 +31342,7 @@ window.viewBeneficiaryDetails = async function(beneficiaryId) {
     const beneficiary = beneficiaries.find(b => b.id === beneficiaryId);
     
     if (!beneficiary) {
-      alert('❌ لم يتم العثور على المستفيد');
+      window.ErpDialog.toast('❌ لم يتم العثور على المستفيد');
       return;
     }
     
@@ -31344,7 +31407,7 @@ window.viewBeneficiaryDetails = async function(beneficiaryId) {
     document.body.appendChild(modal);
   } catch (error) {
     console.error('Error viewing beneficiary:', error);
-    alert('❌ حدث خطأ في عرض تفاصيل المستفيد');
+    window.ErpDialog.toast('❌ حدث خطأ في عرض تفاصيل المستفيد');
   }
 };
 
@@ -31355,7 +31418,7 @@ window.editBeneficiary = async function(beneficiaryId) {
     const beneficiary = beneficiaries.find(b => b.id === beneficiaryId);
     
     if (!beneficiary) {
-      alert('❌ لم يتم العثور على المستفيد');
+      window.ErpDialog.toast('❌ لم يتم العثور على المستفيد');
       return;
     }
     
@@ -31455,16 +31518,16 @@ window.editBeneficiary = async function(beneficiaryId) {
         });
         
         window.closeIncubatorModal();
-        alert('✅ تم تحديث بيانات المستفيد بنجاح!');
+        window.ErpDialog.toast('✅ تم تحديث بيانات المستفيد بنجاح!');
         window.switchIncubatorTab('beneficiaries');
       } catch (error) {
         console.error('Error updating beneficiary:', error);
-        alert('❌ حدث خطأ: ' + error.message);
+        window.ErpDialog.toast('❌ حدث خطأ: ' + error.message);
       }
     });
   } catch (error) {
     console.error('Error editing beneficiary:', error);
-    alert('❌ حدث خطأ في تحميل بيانات المستفيد');
+    window.ErpDialog.toast('❌ حدث خطأ في تحميل بيانات المستفيد');
   }
 };
 
@@ -31521,7 +31584,7 @@ window.fetchAPI = async function(endpoint, options = {}) {
 
 // Helper to expose openAssessmentModal if needed
 app.openAssessmentModal = async (enrollmentId, name, programId) => {
-    const score = prompt(`رصد درجة المتدرب: ${name}\nالدرجة من 100:`);
+    const score = await window.ErpDialog.prompt(`رصد درجة المتدرب: ${name}\nالدرجة من 100:`);
     if (score && !isNaN(score)) {
         try {
             // Simplified: directly issue certificate (skipping detailed assessment for now)
@@ -31542,11 +31605,11 @@ app.openAssessmentModal = async (enrollmentId, name, programId) => {
                     issued_by: 'مدير التدريب'
                 })
             });
-            alert(`تم رصد الدرجة (${score}) وإصدار الشهادة بنجاح!`);
+            window.ErpDialog.toast(`تم رصد الدرجة (${score}) وإصدار الشهادة بنجاح!`);
             renderAssessments(document.getElementById('incubator-content'), app.currentUser.entityId);
         } catch (e) {
             console.error(e);
-            alert('تم حفظ الدرجة (محاكاة)');
+            window.ErpDialog.toast('تم حفظ الدرجة (محاكاة)');
         }
     }
 };
@@ -31871,7 +31934,7 @@ app.viewEmployee = async function(id) {
         `;
         document.body.appendChild(modal);
     } catch (error) {
-        alert('خطأ في تحميل بيانات الموظف');
+        window.ErpDialog.toast('خطأ في تحميل بيانات الموظف');
     }
 };
 
@@ -31899,19 +31962,19 @@ app.editEmployee = async function(id) {
         
         modal.classList.remove('hidden');
     } catch (error) {
-        alert('خطأ في تحميل بيانات الموظف للتعديل');
+        window.ErpDialog.toast('خطأ في تحميل بيانات الموظف للتعديل');
     }
 };
 
 // Delete employee
 app.deleteEmployee = async function(id, name) {
-    if (confirm(`هل أنت متأكد من حذف الموظف "${name}"؟`)) {
+    if (await window.ErpDialog.confirm(`هل أنت متأكد من حذف الموظف "${name}"؟`)) {
         try {
             await window.fetchAPI(`/employees/${id}`, { method: 'DELETE' });
-            alert('تم حذف الموظف بنجاح');
+            window.ErpDialog.toast('تم حذف الموظف بنجاح');
             app.loadRoute('employees');
         } catch (error) {
-            alert('خطأ في حذف الموظف: ' + error.message);
+            window.ErpDialog.toast('خطأ في حذف الموظف: ' + error.message);
         }
     }
 };
@@ -31919,7 +31982,7 @@ app.deleteEmployee = async function(id, name) {
 // Open create employee modal
 app.openCreateEmployeeModal = async function() {
     if (isDedicatedTenantContext(currentUser)) {
-        alert('تم عزل هذه الصفحة عن بيانات النظام العام لحسابات المستأجر.');
+        window.ErpDialog.toast('تم عزل هذه الصفحة عن بيانات النظام العام لحسابات المستأجر.');
         return;
     }
     const modal = document.getElementById('createEmployeeModal');
@@ -32006,7 +32069,7 @@ async function loadAllEntitiesForEmployee() {
 // Submit create employee form
 app.submitCreateEmployee = async function() {
     if (isDedicatedTenantContext(currentUser)) {
-        alert('لا يمكن إنشاء موظفين من المخزن العام داخل حسابات المستأجر المعزولة.');
+        window.ErpDialog.toast('لا يمكن إنشاء موظفين من المخزن العام داخل حسابات المستأجر المعزولة.');
         return;
     }
     const form = document.getElementById('createEmployeeForm');
@@ -32067,7 +32130,7 @@ app.submitCreateEmployee = async function() {
     // Validate required fields
     if (!employeeData.employee_number || !employeeData.full_name || !employeeData.position || 
         !employeeData.department || !employeeData.employment_type) {
-        alert('يرجى ملء جميع الحقول المطلوبة');
+        window.ErpDialog.toast('يرجى ملء جميع الحقول المطلوبة');
         return;
     }
 
@@ -32086,12 +32149,12 @@ app.submitCreateEmployee = async function() {
             body: JSON.stringify(employeeData)
         });
 
-        alert('تم إضافة الموظف بنجاح!');
+        window.ErpDialog.toast('تم إضافة الموظف بنجاح!');
         app.closeCreateEmployeeModal();
         app.loadRoute('employees'); // Refresh employees page
     } catch (error) {
         console.error('Employee creation error:', error);
-        alert('خطأ في إضافة الموظف: ' + error.message);
+        window.ErpDialog.toast('خطأ في إضافة الموظف: ' + error.message);
     }
 };
 
@@ -32126,7 +32189,7 @@ window.submitEditEmployee = async function() {
 
     // Validate required fields
     if (!employeeData.full_name || !employeeData.position || !employeeData.department || !employeeData.employment_type) {
-        alert('يرجى ملء جميع الحقول المطلوبة');
+        window.ErpDialog.toast('يرجى ملء جميع الحقول المطلوبة');
         return;
     }
 
@@ -32137,11 +32200,11 @@ window.submitEditEmployee = async function() {
             body: JSON.stringify(employeeData)
         });
 
-        alert('تم تحديث بيانات الموظف بنجاح!');
+        window.ErpDialog.toast('تم تحديث بيانات الموظف بنجاح!');
         window.closeEditEmployeeModal();
         app.loadRoute('employees'); // Refresh employees page
     } catch (error) {
-        alert('خطأ في تحديث بيانات الموظف: ' + error.message);
+        window.ErpDialog.toast('خطأ في تحديث بيانات الموظف: ' + error.message);
     }
 };
 
@@ -32191,11 +32254,11 @@ window.submitCreateBranch = async function() {
     if (!response.ok) throw new Error('فشل في إنشاء الفرع');
 
     const result = await response.json();
-    alert(`✅ تم إنشاء الفرع "${result.name}" بنجاح!`);
+    window.ErpDialog.toast(`✅ تم إنشاء الفرع "${result.name}" بنجاح!`);
     closeCreateBranchModal();
     app.loadRoute('hierarchy'); // البقاء في الهيكل الهرمي
   } catch (error) {
-    alert(`❌ خطأ: ${error.message}`);
+    window.ErpDialog.toast(`❌ خطأ: ${error.message}`);
   }
 };
 
@@ -32256,11 +32319,11 @@ window.submitCreateIncubator = async function() {
     if (!response.ok) throw new Error('فشل في إنشاء الحاضنة');
 
     const result = await response.json();
-    alert(`✅ تم إنشاء الحاضنة "${result.name}" بنجاح!`);
+    window.ErpDialog.toast(`✅ تم إنشاء الحاضنة "${result.name}" بنجاح!`);
     closeCreateIncubatorModal();
     app.loadRoute('hierarchy'); // البقاء في الهيكل الهرمي
   } catch (error) {
-    alert(`❌ خطأ: ${error.message}`);
+    window.ErpDialog.toast(`❌ خطأ: ${error.message}`);
   }
 };
 
@@ -32354,11 +32417,11 @@ window.submitCreatePlatform = async function() {
     if (!response.ok) throw new Error('فشل في إنشاء المنصة');
 
     const result = await response.json();
-    alert(`✅ تم إنشاء المنصة "${result.name}" بنجاح!`);
+    window.ErpDialog.toast(`✅ تم إنشاء المنصة "${result.name}" بنجاح!`);
     closeCreatePlatformModal();
     app.loadRoute('hierarchy'); // البقاء في الهيكل الهرمي
   } catch (error) {
-    alert(`❌ خطأ: ${error.message}`);
+    window.ErpDialog.toast(`❌ خطأ: ${error.message}`);
   }
 };
 
@@ -32424,7 +32487,7 @@ async function loadIncubatorsForOfficeByBranch() {
       platforms.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
   } catch (error) {
     console.error('Error loading incubators:', error);
-    alert('فشل تحميل الحاضنات والمنصات: ' + error.message);
+    window.ErpDialog.toast('فشل تحميل الحاضنات والمنصات: ' + error.message);
   }
 }
 
@@ -32541,11 +32604,11 @@ window.submitCreateOffice = async function() {
     if (!response.ok) throw new Error('فشل في إنشاء المكتب');
 
     const result = await response.json();
-    alert(`✅ تم إنشاء المكتب "${result.name}" بنجاح!`);
+    window.ErpDialog.toast(`✅ تم إنشاء المكتب "${result.name}" بنجاح!`);
     closeCreateOfficeModal();
     app.loadRoute('hierarchy'); // البقاء في الهيكل الهرمي
   } catch (error) {
-    alert(`❌ خطأ: ${error.message}`);
+    window.ErpDialog.toast(`❌ خطأ: ${error.message}`);
   }
 };
 
@@ -32971,7 +33034,7 @@ const renderPaymentAnalytics = () => `
 
 // Delete Branch
 window.deleteBranch = async function(branchId, branchName) {
-  if (!confirm(`هل أنت متأكد من حذف الفرع "${branchName}"؟\nسيتم حذف جميع الحاضنات والمنصات والمكاتب التابعة له.`)) {
+  if (!await window.ErpDialog.confirm(`هل أنت متأكد من حذف الفرع "${branchName}"؟\nسيتم حذف جميع الحاضنات والمنصات والمكاتب التابعة له.`)) {
     return;
   }
   
@@ -32982,16 +33045,16 @@ window.deleteBranch = async function(branchId, branchName) {
     
     if (!response.ok) throw new Error('فشل في حذف الفرع');
     
-    alert(`✅ تم حذف الفرع "${branchName}" بنجاح`);
+    window.ErpDialog.toast(`✅ تم حذف الفرع "${branchName}" بنجاح`);
     app.loadRoute('hierarchy');
   } catch (error) {
-    alert(`❌ خطأ: ${error.message}`);
+    window.ErpDialog.toast(`❌ خطأ: ${error.message}`);
   }
 };
 
 // Delete Incubator
 window.deleteIncubator = async function(incubatorId, incubatorName) {
-  if (!confirm(`هل أنت متأكد من حذف الحاضنة "${incubatorName}"؟\nسيتم حذف جميع المنصات التابعة لها.`)) {
+  if (!await window.ErpDialog.confirm(`هل أنت متأكد من حذف الحاضنة "${incubatorName}"؟\nسيتم حذف جميع المنصات التابعة لها.`)) {
     return;
   }
   
@@ -33002,16 +33065,16 @@ window.deleteIncubator = async function(incubatorId, incubatorName) {
     
     if (!response.ok) throw new Error('فشل في حذف الحاضنة');
     
-    alert(`✅ تم حذف الحاضنة "${incubatorName}" بنجاح`);
+    window.ErpDialog.toast(`✅ تم حذف الحاضنة "${incubatorName}" بنجاح`);
     app.loadRoute('hierarchy');
   } catch (error) {
-    alert(`❌ خطأ: ${error.message}`);
+    window.ErpDialog.toast(`❌ خطأ: ${error.message}`);
   }
 };
 
 // Delete Platform
 window.deletePlatform = async function(platformId, platformName) {
-  if (!confirm(`هل أنت متأكد من حذف المنصة "${platformName}"؟`)) {
+  if (!await window.ErpDialog.confirm(`هل أنت متأكد من حذف المنصة "${platformName}"؟`)) {
     return;
   }
   
@@ -33022,16 +33085,16 @@ window.deletePlatform = async function(platformId, platformName) {
     
     if (!response.ok) throw new Error('فشل في حذف المنصة');
     
-    alert(`✅ تم حذف المنصة "${platformName}" بنجاح`);
+    window.ErpDialog.toast(`✅ تم حذف المنصة "${platformName}" بنجاح`);
     app.loadRoute('hierarchy');
   } catch (error) {
-    alert(`❌ خطأ: ${error.message}`);
+    window.ErpDialog.toast(`❌ خطأ: ${error.message}`);
   }
 };
 
 // Delete Office
 window.deleteOffice = async function(officeId, officeName) {
-  if (!confirm(`هل أنت متأكد من حذف المكتب "${officeName}"؟`)) {
+  if (!await window.ErpDialog.confirm(`هل أنت متأكد من حذف المكتب "${officeName}"؟`)) {
     return;
   }
   
@@ -33042,10 +33105,10 @@ window.deleteOffice = async function(officeId, officeName) {
     
     if (!response.ok) throw new Error('فشل في حذف المكتب');
     
-    alert(`✅ تم حذف المكتب "${officeName}" بنجاح`);
+    window.ErpDialog.toast(`✅ تم حذف المكتب "${officeName}" بنجاح`);
     app.loadRoute('hierarchy');
   } catch (error) {
-    alert(`❌ خطأ: ${error.message}`);
+    window.ErpDialog.toast(`❌ خطأ: ${error.message}`);
   }
 };
 
