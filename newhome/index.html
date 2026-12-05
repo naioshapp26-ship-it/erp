@@ -1385,6 +1385,29 @@
         card.hidden = false;
       };
 
+      const HOMEPAGE_FONTS = {
+        cairo: { css: "'Cairo', 'Tajawal', sans-serif", href: 'https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap' },
+        tajawal: { css: "'Tajawal', 'Cairo', sans-serif", href: 'https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap' },
+        almarai: { css: "'Almarai', 'Cairo', sans-serif", href: 'https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&display=swap' },
+        ibm: { css: "'IBM Plex Sans Arabic', 'Cairo', sans-serif", href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap' },
+        noto: { css: "'Noto Sans Arabic', 'Cairo', sans-serif", href: 'https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700;800&display=swap' }
+      };
+
+      const ensureHomepageFont = (fontKey) => {
+        const font = HOMEPAGE_FONTS[fontKey] || HOMEPAGE_FONTS.cairo;
+        let link = document.getElementById('homepage-dynamic-font');
+        if (!link) {
+          link = document.createElement('link');
+          link.id = 'homepage-dynamic-font';
+          link.rel = 'stylesheet';
+          document.head.appendChild(link);
+        }
+        if (link.getAttribute('href') !== font.href) {
+          link.setAttribute('href', font.href);
+        }
+        return font.css;
+      };
+
       const applyHomepageSettings = (settings = {}, heroMediaList = null) => {
         lastHomepageSettings = settings;
         const root = document.documentElement;
@@ -1393,6 +1416,11 @@
         const primaryColor = theme.primaryColor || '#d70000';
         const secondaryColor = theme.secondaryColor || '#ff4f63';
         const buttonColor = theme.buttonColor || '#b10011';
+        const fontFamilyCss = ensureHomepageFont(typography.fontFamily || 'cairo');
+        const fontSize = Math.min(24, Math.max(12, Number(typography.fontSize) || 16));
+        const fontColor = typography.fontColor || theme.textColor || '#171a20';
+        const iconColor = theme.iconColor || primaryColor;
+        const sectionHeaderColor = theme.sectionHeaderColor || typography.headingColor || theme.textColor || '#171a20';
 
         root.style.setProperty('--brand-red', primaryColor);
         root.style.setProperty('--brand-red-rgb', toRgbTriplet(primaryColor));
@@ -1401,10 +1429,15 @@
         root.style.setProperty('--homepage-button-color', buttonColor);
         root.style.setProperty('--homepage-header-bg', theme.headerBgColor || '#ffffff');
         root.style.setProperty('--homepage-header-text-color', theme.headerTextColor || theme.textColor || '#171a20');
-        root.style.setProperty('--homepage-text-color', theme.textColor || '#171a20');
+        root.style.setProperty('--homepage-text-color', fontColor);
         root.style.setProperty('--homepage-heading-color', typography.headingColor || theme.textColor || '#171a20');
         root.style.setProperty('--homepage-paragraph-color', typography.paragraphColor || '#5e636d');
         root.style.setProperty('--homepage-link-color', typography.linkColor || '#1f232b');
+        root.style.setProperty('--homepage-icon-color', iconColor);
+        root.style.setProperty('--homepage-section-header-color', sectionHeaderColor);
+        root.style.setProperty('--homepage-font-family', fontFamilyCss);
+        root.style.setProperty('--homepage-font-size', `${fontSize}px`);
+        root.style.setProperty('--homepage-font-color', fontColor);
 
         const heroColors = settings.heroColors || {};
         const heroBg = toSafeHexColor(

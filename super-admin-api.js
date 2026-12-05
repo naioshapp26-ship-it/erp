@@ -339,6 +339,17 @@ function wrapMulter(multerMiddleware, maxBytes) {
     };
 }
 
+const MAX_HERO_IMAGES = 10;
+const MAX_HERO_VIDEOS = 3;
+
+const HOMEPAGE_FONT_FAMILIES = {
+    cairo: { id: 'cairo', label: 'Cairo', css: "'Cairo', 'Tajawal', sans-serif", href: 'https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap' },
+    tajawal: { id: 'tajawal', label: 'Tajawal', css: "'Tajawal', 'Cairo', sans-serif", href: 'https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap' },
+    almarai: { id: 'almarai', label: 'Almarai', css: "'Almarai', 'Cairo', sans-serif", href: 'https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&display=swap' },
+    ibm: { id: 'ibm', label: 'IBM Plex Sans Arabic', css: "'IBM Plex Sans Arabic', 'Cairo', sans-serif", href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap' },
+    noto: { id: 'noto', label: 'Noto Sans Arabic', css: "'Noto Sans Arabic', 'Cairo', sans-serif", href: 'https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700;800&display=swap' }
+};
+
 const DEFAULT_HOMEPAGE_SETTINGS = {
     theme: {
         primaryColor: '#d70000',
@@ -346,9 +357,14 @@ const DEFAULT_HOMEPAGE_SETTINGS = {
         buttonColor: '#b10011',
         headerBgColor: '#ffffff',
         headerTextColor: '#171a20',
-        textColor: '#171a20'
+        textColor: '#171a20',
+        iconColor: '#d70000',
+        sectionHeaderColor: '#171a20'
     },
     typography: {
+        fontFamily: 'cairo',
+        fontSize: 16,
+        fontColor: '#171a20',
         headingColor: '#171a20',
         paragraphColor: '#5e636d',
         linkColor: '#1f232b'
@@ -439,6 +455,17 @@ const normalizeColor = (value, fallback) => {
         return `#${normalized[1]}${normalized[1]}${normalized[2]}${normalized[2]}${normalized[3]}${normalized[3]}`.toLowerCase();
     }
     return normalized.toLowerCase();
+};
+
+const normalizeFontFamily = (value, fallback = DEFAULT_HOMEPAGE_SETTINGS.typography.fontFamily) => {
+    const key = String(value || '').trim().toLowerCase();
+    return HOMEPAGE_FONT_FAMILIES[key] ? key : fallback;
+};
+
+const normalizeFontSize = (value, fallback = DEFAULT_HOMEPAGE_SETTINGS.typography.fontSize) => {
+    const size = Number(value);
+    if (!Number.isFinite(size)) return fallback;
+    return Math.min(24, Math.max(12, Math.round(size)));
 };
 
 let homepageSettingsTableEnsured = false;
@@ -848,7 +875,7 @@ const sanitizeHomepageSettings = (input = {}) => {
     const imageUrls = rawImageUrls
         .map((item) => sanitizeOptionalUrlPath(item))
         .filter(Boolean)
-        .slice(0, 8);
+        .slice(0, MAX_HERO_IMAGES);
     const normalizedImageUrls = imageUrls.length ? imageUrls : [fallbackImage];
     const rawImageCaptions = Array.isArray(heroMediaInput.imageCaptions) ? heroMediaInput.imageCaptions : [];
     const imageCaptions = normalizedImageUrls.map((_, index) => sanitizeCaptionText(rawImageCaptions[index] || ''));
@@ -866,7 +893,7 @@ const sanitizeHomepageSettings = (input = {}) => {
     const videoUrls = rawVideoUrls
         .map((item) => sanitizeOptionalUrlPath(item))
         .filter(Boolean)
-        .slice(0, 8);
+        .slice(0, MAX_HERO_VIDEOS);
     const rawVideoCaptions = Array.isArray(heroMediaInput.videoCaptions) ? heroMediaInput.videoCaptions : [];
     const videoCaptions = videoUrls.map((_, index) => sanitizeCaptionText(rawVideoCaptions[index] || ''));
     const rawVideoDescriptions = Array.isArray(heroMediaInput.videoDescriptions) ? heroMediaInput.videoDescriptions : [];
@@ -901,9 +928,23 @@ const sanitizeHomepageSettings = (input = {}) => {
                 themeInput.headerTextColor || themeInput.textColor,
                 DEFAULT_HOMEPAGE_SETTINGS.theme.headerTextColor
             ),
-            textColor: normalizeColor(themeInput.textColor, DEFAULT_HOMEPAGE_SETTINGS.theme.textColor)
+            textColor: normalizeColor(themeInput.textColor, DEFAULT_HOMEPAGE_SETTINGS.theme.textColor),
+            iconColor: normalizeColor(
+                themeInput.iconColor || themeInput.primaryColor,
+                DEFAULT_HOMEPAGE_SETTINGS.theme.iconColor
+            ),
+            sectionHeaderColor: normalizeColor(
+                themeInput.sectionHeaderColor || typographyInput.headingColor || themeInput.textColor,
+                DEFAULT_HOMEPAGE_SETTINGS.theme.sectionHeaderColor
+            )
         },
         typography: {
+            fontFamily: normalizeFontFamily(typographyInput.fontFamily, DEFAULT_HOMEPAGE_SETTINGS.typography.fontFamily),
+            fontSize: normalizeFontSize(typographyInput.fontSize, DEFAULT_HOMEPAGE_SETTINGS.typography.fontSize),
+            fontColor: normalizeColor(
+                typographyInput.fontColor || themeInput.textColor,
+                DEFAULT_HOMEPAGE_SETTINGS.typography.fontColor
+            ),
             headingColor: normalizeColor(typographyInput.headingColor, DEFAULT_HOMEPAGE_SETTINGS.typography.headingColor),
             paragraphColor: normalizeColor(typographyInput.paragraphColor, DEFAULT_HOMEPAGE_SETTINGS.typography.paragraphColor),
             linkColor: normalizeColor(typographyInput.linkColor, DEFAULT_HOMEPAGE_SETTINGS.typography.linkColor)
@@ -3039,14 +3080,20 @@ router.post('/homepage-settings/hero-image', homepageSettingsUploadLimiter, veri
         );
         const newId = insertResult.rows[0]?.id;
 
-        const imageUrls = [
-            ...(Array.isArray(currentSettings.heroMedia?.imageUrls) ? currentSettings.heroMedia.imageUrls : []),
-            heroImageUrl
-        ].slice(-8);
+        const previousImageUrls = Array.isArray(currentSettings.heroMedia?.imageUrls)
+            ? currentSettings.heroMedia.imageUrls.filter(Boolean)
+            : [];
+        if (previousImageUrls.length >= MAX_HERO_IMAGES) {
+            return res.status(400).json({
+                success: false,
+                message: `تم الوصول للحد الأقصى (${MAX_HERO_IMAGES} صور) في الهيرو. احذف صورة أولاً ثم ارفع صورة جديدة.`
+            });
+        }
+        const imageUrls = [...previousImageUrls, heroImageUrl].slice(0, MAX_HERO_IMAGES);
         const imageCaptions = [
             ...(Array.isArray(currentSettings.heroMedia?.imageCaptions) ? currentSettings.heroMedia.imageCaptions : []),
             caption
-        ].slice(-8);
+        ].slice(0, MAX_HERO_IMAGES);
         const settings = sanitizeHomepageSettings({
             ...currentSettings,
             heroImageUrl,
@@ -3115,17 +3162,23 @@ router.post('/homepage-settings/hero-video', homepageSettingsUploadLimiter, veri
 
         // Also keep heroMedia JSONB settings in sync for backward compat
         const previousVideoUrls = Array.isArray(currentSettings.heroMedia?.videoUrls)
-            ? currentSettings.heroMedia.videoUrls
+            ? currentSettings.heroMedia.videoUrls.filter(Boolean)
             : (currentSettings.heroMedia?.videoUrl ? [currentSettings.heroMedia.videoUrl] : []);
-        const videoUrls = [...previousVideoUrls, uploadedVideoUrl].slice(-8);
+        if (previousVideoUrls.length >= MAX_HERO_VIDEOS) {
+            return res.status(400).json({
+                success: false,
+                message: `تم الوصول للحد الأقصى (${MAX_HERO_VIDEOS} فيديوهات) في الهيرو. احذف فيديو أولاً ثم ارفع فيديو جديد.`
+            });
+        }
+        const videoUrls = [...previousVideoUrls, uploadedVideoUrl].slice(0, MAX_HERO_VIDEOS);
         const videoCaptions = [
             ...(Array.isArray(currentSettings.heroMedia?.videoCaptions) ? currentSettings.heroMedia.videoCaptions : []),
             caption
-        ].slice(-8);
+        ].slice(0, MAX_HERO_VIDEOS);
         const videoDescriptions = [
             ...(Array.isArray(currentSettings.heroMedia?.videoDescriptions) ? currentSettings.heroMedia.videoDescriptions : []),
             description
-        ].slice(-8);
+        ].slice(0, MAX_HERO_VIDEOS);
         const settings = sanitizeHomepageSettings({
             ...currentSettings,
             heroMedia: {
