@@ -457,6 +457,16 @@
         .fl360-status.operational { background: #dcfce7; color: #166534; }
         .fl360-status.partial { background: #fef3c7; color: #92400e; }
         .fl360-status.coming_soon { background: #fee2e2; color: #991b1b; }
+        .fl360-gear {
+            margin-inline-start: auto;
+            border: 1px solid #fecaca;
+            background: #fff;
+            color: #991b1b;
+            border-radius: 999px;
+            width: 32px;
+            height: 32px;
+            cursor: pointer;
+        }
         .fl360-section-grid {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -755,10 +765,14 @@
             a.dataset.status = page.status;
             a.dataset.pageId = page.id;
             if (page.status === 'coming_soon') a.classList.add('is-soon');
+            const gear = page.settingsDoc
+              ? `<button type="button" class="fl360-gear" data-settings-doc="${page.settingsDoc}" title="إعدادات الصفحة" aria-label="إعدادات ${page.label}"><i class="fas fa-gear"></i></button>`
+              : '';
             a.innerHTML = `
               <span class="font-black text-base">${page.label}</span>
               ${statusHtml(page.status)}
               ${note}
+              ${gear}
             `;
             pagesEl.appendChild(a);
           });
@@ -779,6 +793,14 @@
         document.getElementById('fl360-mobile-toggle')?.addEventListener('click', () => {
           const collapsed = sidebar.classList.toggle('is-collapsed');
           document.getElementById('fl360-mobile-toggle').setAttribute('aria-expanded', String(!collapsed));
+        });
+
+        pagesEl.addEventListener('click', (ev) => {
+          const gear = ev.target.closest('[data-settings-doc]');
+          if (!gear) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          window.location.href = scope('/finance/leadership-doc-settings.html?doc=' + encodeURIComponent(gear.dataset.settingsDoc));
         });
 
         renderNav();

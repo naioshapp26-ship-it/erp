@@ -3,6 +3,18 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../../db');
+const pageDocumentSettings = require('../services/page-document-settings');
+
+async function savedSettings(req, docId) {
+  try {
+    const doc = await pageDocumentSettings.getDocSettings(docId, pageDocumentSettings.resolveTenantId(req));
+    if (!doc || doc.isDefault) return null;
+    return doc.value || {};
+  } catch (error) {
+    console.warn(`${docId} settings skipped:`, error.message);
+    return null;
+  }
+}
 
 async function ensureTables() {
   await db.query(`
@@ -67,7 +79,15 @@ router.post('/orders', async (req, res) => {
     await ensureTables();
     const b = req.body || {};
     const eid = entityId(req, b);
-    const poNumber = b.po_number || `PO-${Date.now()}`;
+    const settings = await savedSettings(req, 'purchase-orders');
+    if (settings && settings.require_vendor !== false && !b.vendor_id && !String(b.vendor_name || '').trim()) {
+      return res.status(400).json({ success: false, error: 'المورد مطلوب حسب إعدادات أوامر الشراء' });
+    }
+    if (settings && settings.approval_required !== false && ['APPROVED', 'POSTED'].includes(String(b.status || '').toUpperCase())) {
+      return res.status(400).json({ success: false, error: 'لا يُعتمد أمر الشراء من طلب الإنشاء حسب الإعدادات' });
+    }
+    const prefix = String((settings && settings.number_prefix) || 'PO').trim() || 'PO';
+    const poNumber = b.po_number || `${prefix}-${Date.now()}`;
     const r = await db.query(
       `INSERT INTO finance_purchase_orders
         (po_number, vendor_id, vendor_name, order_date, expected_date, status, total_amount, notes, entity_id, entity_type, created_by)
@@ -86,7 +106,7 @@ router.post('/orders', async (req, res) => {
         b.created_by || 'ui'
       ]
     );
-    res.status(201).json({ success: true, order: r.rows[0] });
+    res.status(201).json({ success: true, order: r.rows[0], settings_applied: !!settings });
   } catch (e) {
     res.status(e.code === '23505' ? 409 : 500).json({ success: false, error: e.message });
   }
@@ -157,7 +177,24 @@ router.post('/vendor-invoices', async (req, res) => {
     await ensureTables();
     const b = req.body || {};
     const eid = entityId(req, b);
-    const invNo = b.invoice_number || `VI-${Date.now()}`;
+    const settings = await savedSettings(req, 'purchase-invoices');
+    if (settings && settings.require_vendor !== false && !b.vendor_id && !String(b.vendor_name || '').trim()) {
+      return res.status(400).json({ success: false, error: 'المورد مطلوب حسب إعدادات فواتير المشتريات' });
+    }
+    if (settings && settings.require_po_link && !b.po_id) {
+      return res.status(400).json({ success: false, error: 'ربط أمر الشراء مطلوب حسب إعدادات فواتير المشتريات' });
+    }
+    let dueDate = b.due_date || null;
+    if (settings && !dueDate) {
+      const days = Number(settings.due_days);
+      if (Number.isFinite(days) && days >= 0) {
+        const d = new Date(b.invoice_date || new Date().toISOString().slice(0, 10));
+        d.setDate(d.getDate() + days);
+        dueDate = d.toISOString().slice(0, 10);
+      }
+    }
+    const prefix = String((settings && settings.number_prefix) || 'PINV').trim() || 'PINV';
+    const invNo = b.invoice_number || `${prefix}-${Date.now()}`;
     const r = await db.query(
       `INSERT INTO finance_vendor_invoices
         (invoice_number, vendor_id, vendor_name, po_id, invoice_date, due_date, status, total_amount, paid_amount, notes, entity_id, entity_type, created_by)
@@ -168,7 +205,7 @@ router.post('/vendor-invoices', async (req, res) => {
         b.vendor_name || null,
         b.po_id || null,
         b.invoice_date || new Date().toISOString().slice(0, 10),
-        b.due_date || null,
+        dueDate,
         b.status || 'OPEN',
         Number(b.total_amount || 0),
         Number(b.paid_amount || 0),
@@ -178,7 +215,7 @@ router.post('/vendor-invoices', async (req, res) => {
         b.created_by || 'ui'
       ]
     );
-    res.status(201).json({ success: true, invoice: r.rows[0] });
+    res.status(201).json({ success: true, invoice: r.rows[0], settings_applied: !!settings });
   } catch (e) {
     res.status(e.code === '23505' ? 409 : 500).json({ success: false, error: e.message });
   }

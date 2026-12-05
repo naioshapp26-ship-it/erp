@@ -705,6 +705,7 @@ router.post('/invoices', async (req, res) => {
   const useService = isFinancePostInvoiceViaService();
 
   try {
+    await ensureInvoiceAddressColumns();
     await client.query('BEGIN');
 
     const {
@@ -822,16 +823,18 @@ router.post('/invoices', async (req, res) => {
       total_amount = subtotal - discount_amount + tax_amount;
     }
 
-    // Apply sales-invoice page settings (prefix, due days, defaults) — no FINANCE_POST_* change
+    // Apply sales or simple invoice page settings — no FINANCE_POST_* change
+    const profile = String(req.body.invoice_profile || '').toLowerCase();
     let invoiceDocSettings = {};
     try {
       const doc = await pageDocumentSettings.getDocSettings(
-        'sales-invoices',
+        profile === 'simple' ? 'simple-invoices' : 'sales-invoices',
         pageDocumentSettings.resolveTenantId(req)
       );
       invoiceDocSettings = doc.value || {};
+      invoiceDocSettings._docId = profile === 'simple' ? 'simple-invoices' : 'sales-invoices';
     } catch (settingsErr) {
-      console.warn('sales-invoices settings skipped:', settingsErr.message);
+      console.warn('invoice settings skipped:', settingsErr.message);
     }
 
     if (!useService) {
@@ -843,7 +846,9 @@ router.post('/invoices', async (req, res) => {
       await client.query('ROLLBACK');
       return res.status(400).json({
         success: false,
-        error: 'العميل مطلوب حسب إعدادات فواتير المبيعات'
+        error: profile === 'simple'
+          ? 'العميل مطلوب حسب إعدادات الفواتير البسيطة'
+          : 'العميل مطلوب حسب إعدادات فواتير المبيعات'
       });
     }
 
@@ -1136,6 +1141,24 @@ router.post('/payments', async (req, res) => {
       allocations = [] // [{ invoice_id, allocated_amount }]
     } = req.body;
 
+    let voucherSettings = null;
+    try {
+      const voucherDoc = await pageDocumentSettings.getDocSettings(
+        'vouchers',
+        pageDocumentSettings.resolveTenantId(req)
+      );
+      if (voucherDoc && !voucherDoc.isDefault) voucherSettings = voucherDoc.value || {};
+    } catch (settingsErr) {
+      console.warn('voucher settings skipped:', settingsErr.message);
+    }
+    if (voucherSettings && voucherSettings.require_description !== false && !String(notes || '').trim()) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        error: 'البيان مطلوب حسب إعدادات السندات'
+      });
+    }
+
     let resolvedEntityId = entity_id || (req.userEntity ? req.userEntity.id : 'HQ001');
     let resolvedEntityType = entity_type || (req.userEntity ? req.userEntity.type : 'HQ');
     let resolvedBranchId = branch_id;
@@ -1344,7 +1367,8 @@ router.post('/payments', async (req, res) => {
     }
 
     // Generate payment number
-    const payment_number = await generateNextNumber('PAY', 'finance_payments', 'payment_number');
+    const payPrefix = String((voucherSettings && voucherSettings.number_prefix) || 'PAY').trim() || 'PAY';
+    const payment_number = await generateNextNumber(payPrefix, 'finance_payments', 'payment_number');
 
     // Create payment (service: PENDING until postPaymentReceipt; legacy: APPROVED as before)
     const paymentStatus = useService ? 'PENDING' : 'APPROVED';
@@ -1695,6 +1719,19 @@ router.delete('/payments/:id', async (req, res) => {
 // ========================================
 // CUSTOMERS APIs
 // ========================================
+
+async function ensureInvoiceAddressColumns() {
+  await db.query(`
+    ALTER TABLE finance_invoices
+    ADD COLUMN IF NOT EXISTS street_name TEXT,
+    ADD COLUMN IF NOT EXISTS postal_code TEXT,
+    ADD COLUMN IF NOT EXISTS building_number TEXT,
+    ADD COLUMN IF NOT EXISTS city TEXT,
+    ADD COLUMN IF NOT EXISTS district TEXT,
+    ADD COLUMN IF NOT EXISTS national_address_number TEXT,
+    ADD COLUMN IF NOT EXISTS short_address TEXT
+  `);
+}
 
 async function ensureCustomerAddressColumns() {
   await db.query(`

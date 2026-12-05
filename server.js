@@ -3553,6 +3553,8 @@ app.use('/finance', financeRoutes);
 // Finance page-document settings (persist to setting_values; no new migration files)
 const financePageSettingsRoutes = require('./finance/api/page-document-settings');
 app.use('/finance/page-settings', financePageSettingsRoutes);
+const financeDocumentNotesRoutes = require('./finance/api/document-notes');
+app.use('/finance/notes', financeDocumentNotesRoutes);
 
 // Finance sales batch-2: deposits, quotations, targets/commissions
 const financeDepositsRoutes = require('./finance/api/deposits');
