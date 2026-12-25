@@ -247,6 +247,7 @@
     state.anchor = anchor;
     syncUi();
     if (els.panel) els.panel.focus();
+    if (!state.speaking) speak(); // استماع بضغطة واحدة
   };
 
   const closePanel = () => {
