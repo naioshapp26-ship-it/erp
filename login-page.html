@@ -111,6 +111,13 @@
             <!-- Alert Message -->
             <div id="alertMessage" class="hidden mb-6 p-4 rounded-lg text-sm font-medium transition-all duration-300 transform scale-95 border"></div>
 
+            <div id="hubLoginSection" class="mb-6 border-b border-gray-200 pb-6 text-center">
+                <a href="/auth/hub/start?mode=login" id="hubLoginLink" class="block w-full rounded-lg bg-primary px-4 py-3 text-sm font-bold text-white shadow-md transition hover:bg-primary-dark">
+                    الدخول بحساب نايوش هوب
+                </a>
+                <p class="mt-3 text-xs text-gray-500">حساب واحد لكل أنظمة نايوش. أو ادخل بحسابك في ERP:</p>
+            </div>
+
             <form id="loginForm" class="space-y-5">
                 <!-- Email Field -->
                 <div>
@@ -299,6 +306,7 @@
         const togglePasswordBtn = document.getElementById('togglePassword');
         const togglePasswordIcon = document.getElementById('togglePasswordIcon');
         const selfRegisterPrompt = document.getElementById('selfRegisterPrompt');
+        const hubLoginSection = document.getElementById('hubLoginSection');
         const officeTestingDivider = document.getElementById('officeTestingDivider');
         const officeTestingSection = document.getElementById('officeTestingSection');
 
@@ -416,6 +424,8 @@
             const authContext = getAuthContext();
             if (!authContext.isTenant) return;
 
+            hubLoginSection.classList.add('hidden');
+
             if (selfRegisterPrompt) {
                 selfRegisterPrompt.classList.add('hidden');
             }
@@ -428,6 +438,23 @@
         }
 
         applyTenantLoginPageMode();
+
+        // العودة من نايوش هوب
+        const loginParams = new URLSearchParams(window.location.search);
+        const nextAfterHub = loginParams.get('next');
+        if (nextAfterHub) {
+            document.getElementById('hubLoginLink').href = `/auth/hub/start?mode=login&next=${encodeURIComponent(nextAfterHub)}`;
+        }
+        const hubReason = loginParams.get('reason');
+        if (hubReason) {
+            alertMessage.textContent = hubReason;
+            alertMessage.classList.remove('hidden');
+            alertMessage.classList.add('bg-red-50', 'text-red-700', 'border-red-200');
+        }
+        // The server has just set the session cookie: it wins over any older stored session.
+        const hubSessionToken = loginParams.get('hub') === '1'
+            ? decodeURIComponent((document.cookie.match(/(?:^|;\s*)authToken=([^;]*)/) || [])[1] || '')
+            : '';
 
         // إلغاء Service Worker القديم (يسبب ردود Betacademy مخزّنة لـ /api)
         if ('serviceWorker' in navigator) {
@@ -576,7 +603,7 @@
 
         // التحقق من الجلسة الحالية
         window.addEventListener('load', () => {
-            const token = localStorage.getItem('authToken') || sessionStorage.getItem('authToken');
+            const token = hubSessionToken || localStorage.getItem('authToken') || sessionStorage.getItem('authToken');
             
             if (token) {
                 const authContext = getAuthContext();
@@ -604,7 +631,7 @@
                             const secure = location.protocol === 'https:' ? '; Secure' : '';
                             document.cookie = `authToken=${encodeURIComponent(token)}; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 24}${secure}`;
                         }
-                        showAlert('لديك جلسة نشطة بالفعل. جاري تحويلك...', 'success');
+                        showAlert(hubSessionToken ? 'تم تسجيل الدخول بنجاح! جاري تحويلك...' : 'لديك جلسة نشطة بالفعل. جاري تحويلك...', 'success');
                         setTimeout(() => {
                             window.location.href = resolvePostLoginRedirect();
                         }, 1000);

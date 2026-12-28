@@ -2871,6 +2871,7 @@ databaseReady
 try {
   const authRoutes = require('./auth-api');
   app.use('/api/auth', authRoutes);
+  authRoutes.registerHubLogin(app);
   console.log('✅ auth-api loaded');
 } catch (authLoadError) {
   console.error('❌ فشل تحميل auth-api:', authLoadError);

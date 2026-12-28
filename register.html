@@ -62,7 +62,9 @@
         <div class="p-5 sm:p-8">
             <div id="alertMessage" class="hidden mb-6 p-4 rounded-lg text-sm font-medium border"></div>
 
-            <form id="registerForm" class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <p id="hubNotice" class="mb-6 text-center text-sm font-semibold text-gray-700">جارٍ تحويلك إلى نايوش هوب لإنشاء حسابك...</p>
+
+            <form id="registerForm" class="hidden grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div>
                     <label for="name" class="block text-sm font-semibold text-gray-700 mb-2">الاسم الكامل</label>
                     <input type="text" id="name" name="name" class="block w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary focus:bg-white transition" placeholder="الاسم الكامل" required>
@@ -70,7 +72,7 @@
 
                 <div>
                     <label for="email" class="block text-sm font-semibold text-gray-700 mb-2">البريد الإلكتروني</label>
-                    <input type="email" id="email" name="email" class="block w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary focus:bg-white transition" placeholder="name@company.com" required autocomplete="email">
+                    <input type="email" id="email" name="email" class="block w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary focus:bg-white transition" placeholder="name@company.com" readonly>
                 </div>
 
                 <div>
@@ -90,16 +92,6 @@
                     <select id="job_title_code" name="job_title_code" class="block w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary focus:bg-white transition" required>
                         <option value="">جاري تحميل المسميات...</option>
                     </select>
-                </div>
-
-                <div>
-                    <label for="password" class="block text-sm font-semibold text-gray-700 mb-2">كلمة المرور</label>
-                    <input type="password" id="password" name="password" class="block w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary focus:bg-white transition" placeholder="8 أحرف على الأقل" required autocomplete="new-password">
-                </div>
-
-                <div>
-                    <label for="confirm_password" class="block text-sm font-semibold text-gray-700 mb-2">تأكيد كلمة المرور</label>
-                    <input type="password" id="confirm_password" name="confirm_password" class="block w-full px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary focus:bg-white transition" placeholder="أعد كتابة كلمة المرور" required autocomplete="new-password">
                 </div>
 
                 <div class="md:col-span-2">
@@ -252,15 +244,12 @@
 
             const payload = {
                 name: document.getElementById('name').value.trim(),
-                email: document.getElementById('email').value.trim(),
                 entity_name: document.getElementById('entity_name').value.trim(),
                 tenant_type: tenantTypeSelect.value,
-                job_title_code: jobTitleSelect.value,
-                password: document.getElementById('password').value,
-                confirm_password: document.getElementById('confirm_password').value
+                job_title_code: jobTitleSelect.value
             };
 
-            if (!payload.name || !payload.email || !payload.entity_name || !payload.tenant_type || !payload.job_title_code || !payload.password || !payload.confirm_password) {
+            if (!payload.name || !payload.entity_name || !payload.tenant_type || !payload.job_title_code) {
                 showAlert('يرجى تعبئة جميع الحقول المطلوبة');
                 return;
             }
@@ -283,6 +272,11 @@
                 return;
             }
 
+            if (result.redirect) {
+                window.location.href = result.redirect;
+                return;
+            }
+
             if (!response.ok || !result.success) {
                 showAlert(result.message || 'تعذر إنشاء الحساب');
                 setLoading(false);
@@ -301,7 +295,30 @@
             setTimeout(() => redirectAuthenticatedUser(result.data.user), REDIRECT_DELAY_MS);
         });
 
-        loadRegisterOptions();
+        // الحساب يُنشأ في نايوش هوب، وهذه الصفحة تكمل بيانات الجهة فقط.
+        async function startRegistration() {
+            const response = await fetch('/auth/hub/pending', { credentials: 'same-origin' });
+            const { required, identity } = await response.json();
+            if (!required) {
+                window.location.replace('/login-page.html');
+                return;
+            }
+            if (!identity) {
+                window.location.replace('/auth/hub/start?mode=register');
+                return;
+            }
+            document.getElementById('name').value = identity.name;
+            document.getElementById('email').value = identity.email;
+            document.getElementById('hubNotice').textContent =
+                'حسابك في نايوش هوب جاهز. أكمل بياناتك هنا لمرة واحدة، والدخول بعدها بحساب هوب.';
+            registerForm.classList.remove('hidden');
+            loadRegisterOptions();
+        }
+
+        startRegistration().catch((error) => {
+            console.error(error);
+            document.getElementById('hubNotice').textContent = 'تعذر الاتصال. حدّث الصفحة وحاول مرة أخرى';
+        });
     </script>
 </body>
 </html>
