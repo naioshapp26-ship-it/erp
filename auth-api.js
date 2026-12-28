@@ -4,10 +4,15 @@ const crypto = require('crypto');
 const { rateLimit } = require('express-rate-limit');
 require('./load-env');
 const db = require('./db');
+const { HubSsoRefused, clearHubPending, readHubPending, registerHubSso } = require('./hub-sso');
 
 const router = express.Router();
 const pool = db.pool;
 const AUTH_API_BUILD = '2026-06-08-register-options-v2';
+// Signs the short-lived hub login cookies.
+const HUB_SSO_SECRET = process.env.TENANT_DB_ENCRYPTION_KEY
+    || process.env.DATABASE_URL
+    || crypto.randomBytes(32).toString('hex');
 const DEBUG_AUTH = process.env.DEBUG_AUTH === '1' || process.env.DEBUG_AUTH === 'true';
 
 const logAuth = (scope, message, extra) => {
@@ -180,6 +185,13 @@ async function ensureUserAuthSchema(client) {
             last_activity TIMESTAMP DEFAULT NOW()
         );
 
+        -- Unified login: which NAIOSH Hub account opens which central account here.
+        CREATE TABLE IF NOT EXISTS hub_account_links (
+            hub_sub TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+            created_at TIMESTAMP DEFAULT NOW()
+        );
+
         CREATE INDEX IF NOT EXISTS idx_credentials_username ON user_credentials(username);
         CREATE INDEX IF NOT EXISTS idx_credentials_user_id ON user_credentials(user_id);
         CREATE INDEX IF NOT EXISTS idx_sessions_token ON user_sessions(session_token);
@@ -208,6 +220,71 @@ async function comparePassword(password, passwordHash) {
         console.warn('⚠️  فشل التحقق من كلمة المرور (hash غير صالح):', error.message);
         return false;
     }
+}
+
+/** Same rules for the login form and for linking a NAIOSH Hub account. */
+async function checkCredentials(client, identifier, password) {
+    const userResult = await client.query(`
+        SELECT
+            u.id,
+            u.name,
+            u.email,
+            u.role,
+            u.tenant_type,
+            u.entity_id,
+            u.entity_name,
+            u.job_title,
+            u.office_id,
+            u.is_active AS user_active,
+            uc.id AS credential_id,
+            uc.username,
+            uc.password_hash,
+            uc.is_active AS credential_active,
+            COALESCE(uc.failed_attempts, 0) AS failed_attempts,
+            uc.locked_until
+        FROM user_credentials uc
+        JOIN users u ON u.id = uc.user_id
+        WHERE LOWER(uc.username) = LOWER($1)
+           OR LOWER(u.email) = LOWER($1)
+        ORDER BY u.id
+        LIMIT 1
+    `, [identifier]);
+
+    const user = userResult.rows[0];
+    if (!user) {
+        return { status: 401, message: 'البريد الإلكتروني أو كلمة المرور غير صحيحة' };
+    }
+    if (!user.user_active || !user.credential_active) {
+        return { status: 403, message: 'هذا الحساب غير مفعل' };
+    }
+    if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
+        return { status: 423, message: 'تم قفل الحساب مؤقتاً بسبب محاولات فاشلة. يرجى المحاولة لاحقاً.' };
+    }
+
+    const passwordValid = await comparePassword(password, user.password_hash);
+    if (!passwordValid) {
+        await client.query(`
+            UPDATE user_credentials
+            SET failed_attempts = COALESCE(failed_attempts, 0) + 1,
+                locked_until = CASE
+                    WHEN COALESCE(failed_attempts, 0) + 1 >= 5 THEN NOW() + INTERVAL '15 minutes'
+                    ELSE locked_until
+                END,
+                updated_at = NOW()
+            WHERE id = $1
+        `, [user.credential_id]);
+        return { status: 401, message: 'البريد الإلكتروني أو كلمة المرور غير صحيحة' };
+    }
+
+    await client.query(`
+        UPDATE user_credentials
+        SET failed_attempts = 0,
+            locked_until = NULL,
+            last_login = NOW(),
+            updated_at = NOW()
+        WHERE id = $1
+    `, [user.credential_id]);
+    return { user };
 }
 
 async function getRegistrationRoles(client) {
@@ -463,26 +540,34 @@ router.get('/register-options', async (req, res) => {
 // 0.1 إنشاء حساب - POST /api/auth/register
 // ============================================
 router.post('/register', registerRateLimiter, async (req, res) => {
+    // The account itself is created at NAIOSH Hub: the email comes from there, not from the form.
+    const hubIdentity = readHubPending(req, HUB_SSO_SECRET);
+    if (!hubIdentity) {
+        return res.status(403).json({
+            success: false,
+            message: 'التسجيل يتم عن طريق حساب نايوش هوب',
+            redirect: '/auth/hub/start?mode=register'
+        });
+    }
     const client = await pool.connect();
 
     try {
         const {
             name,
-            email,
-            password,
-            confirm_password,
             job_title_code,
             tenant_type,
             entity_name
         } = req.body;
 
         const normalizedName = String(name || '').trim();
-        const normalizedEmail = String(email || '').trim().toLowerCase();
+        const normalizedEmail = hubIdentity.email;
+        // Never shown to anyone: this account opens through the hub.
+        const password = crypto.randomBytes(24).toString('base64url');
         const normalizedEntityName = String(entity_name || '').trim();
         const normalizedTenantType = String(tenant_type || '').trim().toUpperCase();
         const normalizedJobTitleCode = String(job_title_code || '').trim();
 
-        if (!normalizedName || !normalizedEmail || !password || !confirm_password || !normalizedJobTitleCode || !normalizedTenantType || !normalizedEntityName) {
+        if (!normalizedName || !normalizedJobTitleCode || !normalizedTenantType || !normalizedEntityName) {
             return res.status(400).json({
                 success: false,
                 message: 'يرجى تعبئة جميع الحقول المطلوبة'
@@ -500,20 +585,6 @@ router.post('/register', registerRateLimiter, async (req, res) => {
             return res.status(400).json({
                 success: false,
                 message: 'نوع الحساب غير صالح'
-            });
-        }
-
-        if (password.length < 8) {
-            return res.status(400).json({
-                success: false,
-                message: 'يجب أن تكون كلمة المرور 8 أحرف على الأقل'
-            });
-        }
-
-        if (password !== confirm_password) {
-            return res.status(400).json({
-                success: false,
-                message: 'كلمتا المرور غير متطابقتين'
             });
         }
 
@@ -591,7 +662,10 @@ router.post('/register', registerRateLimiter, async (req, res) => {
             INSERT INTO user_credentials (user_id, username, password_hash, is_active, failed_attempts)
             VALUES ($1, $2, $3, true, 0)
         `, [userResult.rows[0].id, normalizedEmail, passwordHash]);
+        await linkHubAccount(client, hubIdentity.sub, userResult.rows[0].id);
 
+        // A failed audit insert must not abort the whole registration transaction.
+        await client.query('SAVEPOINT register_audit');
         try {
             await client.query(`
                 INSERT INTO audit_log (
@@ -614,15 +688,19 @@ router.post('/register', registerRateLimiter, async (req, res) => {
                 })
             ]);
         } catch (auditError) {
+            await client.query('ROLLBACK TO SAVEPOINT register_audit');
             console.log('⚠️  لم يتم تسجيل إنشاء الحساب في audit log:', auditError.message);
         }
+
+        // Commit first: the lookups below tolerate missing tables, and inside the
+        // transaction one failed lookup would silently roll the new account back.
+        await client.query('COMMIT');
+        clearHubPending(res);
 
         const authData = await buildAuthenticatedResponse(client, {
             ...userResult.rows[0],
             office_id: null
         }, req);
-
-        await client.query('COMMIT');
 
         res.status(201).json({
             success: true,
@@ -754,71 +832,11 @@ router.post('/login', async (req, res) => {
         client = await pool.connect();
         await ensureRegistrationSchema(client);
 
-        step = 'lookup_credentials';
-        const userResult = await client.query(`
-            SELECT
-                u.id,
-                u.name,
-                u.email,
-                u.role,
-                u.tenant_type,
-                u.entity_id,
-                u.entity_name,
-                u.job_title,
-                u.office_id,
-                u.is_active AS user_active,
-                uc.id AS credential_id,
-                uc.username,
-                uc.password_hash,
-                uc.is_active AS credential_active,
-                COALESCE(uc.failed_attempts, 0) AS failed_attempts,
-                uc.locked_until
-            FROM user_credentials uc
-            JOIN users u ON u.id = uc.user_id
-            WHERE LOWER(uc.username) = LOWER($1)
-               OR LOWER(u.email) = LOWER($1)
-            ORDER BY u.id
-            LIMIT 1
-        `, [identifier]);
-
-        if (userResult.rows.length === 0) {
-            return fail(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة');
+        step = 'check_credentials';
+        const { user, status, message } = await checkCredentials(client, identifier, password);
+        if (!user) {
+            return fail(status, message);
         }
-
-        const user = userResult.rows[0];
-        if (!user.user_active || !user.credential_active) {
-            return fail(403, 'هذا الحساب غير مفعل');
-        }
-
-        if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
-            return fail(423, 'تم قفل الحساب مؤقتاً بسبب محاولات فاشلة. يرجى المحاولة لاحقاً.');
-        }
-
-        step = 'validate_password';
-        const passwordValid = await comparePassword(password, user.password_hash);
-        if (!passwordValid) {
-            await client.query(`
-                UPDATE user_credentials
-                SET failed_attempts = COALESCE(failed_attempts, 0) + 1,
-                    locked_until = CASE
-                        WHEN COALESCE(failed_attempts, 0) + 1 >= 5 THEN NOW() + INTERVAL '15 minutes'
-                        ELSE locked_until
-                    END,
-                    updated_at = NOW()
-                WHERE id = $1
-            `, [user.credential_id]);
-            return fail(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة');
-        }
-
-        step = 'reset_failed_attempts';
-        await client.query(`
-            UPDATE user_credentials
-            SET failed_attempts = 0,
-                locked_until = NULL,
-                last_login = NOW(),
-                updated_at = NOW()
-            WHERE id = $1
-        `, [user.credential_id]);
 
         step = 'create_session';
         const data = await buildAuthenticatedResponse(client, user, req);
@@ -1138,5 +1156,73 @@ router.use((err, req, res, next) => {
 });
 
 logAuth('boot', `loaded ${AUTH_API_BUILD}`);
+
+// ============================================
+// الدخول الموحد عن طريق نايوش هوب
+// ============================================
+const linkHubAccount = (client, hubSub, userId) =>
+    client.query('INSERT INTO hub_account_links (hub_sub, user_id) VALUES ($1, $2)', [hubSub, userId]);
+
+const withClient = async (work) => {
+    const client = await pool.connect();
+    try {
+        return await work(client);
+    } finally {
+        client.release();
+    }
+};
+
+/** Mounted on the app root (not under /api/auth). Tenant sites keep their own login. */
+router.registerHubLogin = (app) => registerHubSso(app, {
+    system: 'ERP',
+    label: 'نايوش ERP',
+    loginPath: '/login-page.html',
+    signupPath: '/register.html',
+    secret: HUB_SSO_SECRET,
+    isTenant: (req) => Boolean(req.tenant) && req.tenantAccessMode !== 'session',
+    findLinked: (hubSub) => withClient(async (client) => {
+        await ensureRegistrationSchema(client);
+        const result = await client.query(`
+            SELECT u.id, u.name, u.email, u.role, u.tenant_type, u.entity_id, u.entity_name, u.job_title, u.office_id,
+                   u.is_active AS user_active, uc.is_active AS credential_active
+            FROM hub_account_links l
+            JOIN users u ON u.id = l.user_id
+            LEFT JOIN user_credentials uc ON uc.user_id = u.id
+            WHERE l.hub_sub = $1
+        `, [hubSub]);
+        return result.rows[0] || null;
+    }),
+    findByEmail: async (email) => {
+        const result = await pool.query(`
+            SELECT u.id
+            FROM users u
+            LEFT JOIN user_credentials uc ON uc.user_id = u.id
+            WHERE LOWER(u.email) = $1 OR LOWER(uc.username) = $1
+            LIMIT 1
+        `, [email]);
+        return result.rows[0] || null;
+    },
+    verifyPassword: (_req, email, password) => withClient(async (client) => {
+        const { user, message } = await checkCredentials(client, email, password);
+        return { user, error: message };
+    }),
+    link: (hubSub, user) => withClient(async (client) => {
+        const taken = await client.query('SELECT 1 FROM hub_account_links WHERE user_id = $1', [user.id]);
+        if (taken.rows.length > 0) {
+            throw new HubSsoRefused('هذا الحساب مربوط بحساب آخر في نايوش هوب');
+        }
+        await linkHubAccount(client, hubSub, user.id);
+    }),
+    signIn: async (req, res, user, next) => {
+        if (!user.user_active || user.credential_active === false) {
+            throw new HubSsoRefused('هذا الحساب غير مفعل');
+        }
+        const data = await withClient((client) => buildAuthenticatedResponse(client, user, req));
+        setAuthCookie(req, res, data.session.token);
+        // The pages also read the session from storage: the login page fills it, then continues.
+        const query = new URLSearchParams({ hub: '1', ...(next ? { next } : {}) });
+        res.redirect(303, `/login-page.html?${query}`);
+    }
+});
 
 module.exports = router;
